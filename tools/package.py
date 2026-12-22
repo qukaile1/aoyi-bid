@@ -12,6 +12,15 @@ SKILL = PLUGIN/"skills/aoyi-media-bid"
 DIST = ROOT/"dist"
 FILES = SKILL/"scripts/files.json"
 RENDERER = "scripts/render_views.mjs"
+V5_REQUIRED = {
+    "scripts/" + name + ".py" for name in (
+        "propagation", "communication", "ima_reader", "interfaces", "investment",
+        "proposal", "rehearsal", "reading", "svg_review", "visuals", "pages",
+    )
+} | {"references/" + name + ".md" for name in (
+    "propagation", "interaction", "editing", "investment", "art-direction",
+    "campaign", "rehearsal", "reading", "visuals",
+)}
 V41_FILES = {'scripts/decisions.py', 'references/collaboration.md'}
 V4_FILES = {
     'scripts/workbench.py',
@@ -60,6 +69,8 @@ def main():
         if b"\r" in buf or b"/Users/" in buf or b"file://" in buf:
             raise SystemExit("Line endings or local paths in "+key)
         content[key]=buf
+    if number >= (5, 1, 0) and not V5_REQUIRED.issubset(content):
+        raise SystemExit("Missing v5 files: " + ", ".join(sorted(V5_REQUIRED.difference(content))))
     if number >= (4, 1, 0) and not V41_FILES.issubset(content):
         raise SystemExit('Missing collaboration files: ' + ', '.join(sorted(V41_FILES.difference(content))))
     if number >= (4, 0, 0) and not V4_FILES.issubset(content):

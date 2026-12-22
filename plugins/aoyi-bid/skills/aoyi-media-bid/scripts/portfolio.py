@@ -7,7 +7,7 @@ import re
 import sys
 from workbench import ERROR, digest, filled, inside, load, require, write
 
-CATEGORIES = ('主视觉','海报','包装','品牌','文创','分镜','影片','新媒体','展陈','舞美','导视','媒介','其他')
+CATEGORIES = ('主视觉','海报','包装','品牌','文创','分镜','影片','新媒体','展陈','舞美','导视','媒介','交互界面','流程图','架构图','关系图','视觉样稿','其他')
 
 
 def template(package,revision):
@@ -44,6 +44,51 @@ def filetype(p):
     require(ok.get(ext,False),'请提供可检查的作品或导出预览 '+p.name)
 
 
+def masters(data, base):
+    """Each series binds its actual approved master, not just a filename."""
+    art=indexed(data.get('art', []))
+    result={}
+    for key, spec in art.items():
+        require(all(filled(spec.get(k)) for k in
+                    ('master','version','approval','symbol','palette','typeface','layout','rights')),
+                '母版缺文件、版本、依据、识别规则或权利说明 '+key)
+        path=inside(base,spec['master'])
+        require(path.suffix.lower() in ('.png','.jpg','.jpeg','.webp','.svg','.pdf'),
+                '请提供能直接复看的母版预览 '+key)
+        filetype(path)
+        result[key]=digest(path)
+    return art,result
+
+
+def film_plan(item,work,path):
+    """Check the editorial timeline in ms. Screen the playable file separately."""
+    kind=item.get('film')
+    film=work.get('film')
+    if kind is None and film is None:
+        return
+    require(kind in ('board','clip') and isinstance(film,dict),'影视交付须注明分镜或样片及导演记录 '+path.name)
+    if kind=='clip':
+        require(path.suffix.lower()=='.mp4','样片须提交可播放的 MP4 预览 '+path.name)
+    require(all(filled(film.get(k)) for k in ('choice','light','sound','production')),
+            '缺导演取舍、光线、声音或制作依赖 '+path.name)
+    shots=film.get('shots')
+    duration=film.get('duration_ms')
+    require(isinstance(shots,list) and shots and type(duration) is int and duration>0,
+            '缺镜头或时长 '+path.name)
+    stop=0
+    for i,shot in enumerate(shots,1):
+        require(all(filled(shot.get(k)) for k in ('frame','action','audio')),
+                f'{path.name} 第{i}镜缺景别、动作或声音')
+        end=shot.get('end_ms')
+        require(type(shot.get('start_ms')) is int and shot['start_ms']==stop and
+                type(end) is int and end>stop, f'{path.name} 第{i}镜时码缺失、重叠或中断')
+        stop=end
+    require(stop==duration,'最后一镜与片长不符 '+path.name)
+    if 'exact_ms' in item:
+        require(type(item['exact_ms']) is int and duration==item['exact_ms'],
+                '与规定片长不符 '+path.name)
+
+
 def snapshot(d,base):
     require(filled(d.get('package')) and type(d.get('revision')) is int and d['revision']>0,'缺包号或版次')
     require(all(filled(d.get(k)) for k in ['scope','industry','basis']),'缺范围、行业或依据')
@@ -69,18 +114,42 @@ def snapshot(d,base):
                 and type(v.get('count')) is int and v['count']>0,'作品规格、数量或条款异常 '+key)
         counts[key]=0
     require(isinstance(d['works'],list) and isinstance(d['scenes'],list),'需作品和场景数组')
-    bound={}
+    art,masters_by_id=masters(d,base)
+    bound={spec['master']:masters_by_id[series] for series,spec in art.items()}
+    used=set()
     seen=set()
     for v in d['works']:
         key=v.get('item')
         require(key in expected and filled(v.get('purpose')),'作品未对应交付项或未说明用途')
         p=inside(base,v['file'])
         filetype(p)
+        item=expected[key]
+        film_plan(item,v,p)
+        from visuals import bind_sources
+        bind_sources(item,v,base,p,bound,filetype)
+        series=item.get('series')
+        visual=v.get('visual')
+        if series is not None or visual is not None:
+            require(filled(series) and series in art and isinstance(visual,dict),
+                    '作品缺视觉母版或系列引用 '+key)
+            require(visual.get('series')==series and visual.get('version')==art[series]['version']
+                    and visual.get('master_sha256')==masters_by_id[series],
+                    '系列、版本或母版文件不一致 '+v['file'])
+            require(filled(visual.get('adapt')),'缺本载体构图与适配说明 '+v['file'])
+            used.add(series)
+        elif art:
+            require(filled(item.get('outside_series')),'须注明本件所属系列或独立交付依据 '+key)
+        if expected[key]['kind']=='交互界面':
+            from interfaces import review_work
+            require(p.suffix.lower() in {'.jpg','.jpeg','.png','.webp','.svg','.pdf'},
+                    '界面须登记可直接检查的视觉稿或原型预览 '+key)
+            review_work(v,filled)
         value=digest(p)
         require(value not in seen,'同一作品重复计件 '+v['file'])
         seen.add(value)
         bound[v['file']]=value
         counts[key]+=1
+    require(used==set(art),'有母版未对应作品，核对系列编号')
     for key,item in expected.items():
         require(item['count']==counts[key],f"{key} 清单要求 {item['count']}，实交 {counts[key]}")
         require(type(item.get('spatial', False)) is bool,'spatial 必须为布尔值')
@@ -103,7 +172,7 @@ def snapshot(d,base):
 
 def main():
     a=argparse.ArgumentParser(description=__doc__)
-    a.add_argument('mode',choices=['init','seal','check'])
+    a.add_argument('mode',choices=['init','brief','seal','check'])
     a.add_argument('file',type=Path)
     a.add_argument('--package',default='')
     a.add_argument('--revision',type=int,default=1)
@@ -116,6 +185,12 @@ def main():
         return
     d=load(p)
     base=p.parent.resolve()
+    if arg.mode=='brief':
+        art,hashes=masters(d,base)
+        require(art,'无已登记母版')
+        for key,item in art.items():
+            print(key,item['version'],item['master'],'master_sha256',hashes[key])
+        return
     hashes=snapshot(d,base)
     lock=p.with_suffix('.bound.json')
     # Allow review fields to be filled after binding the underlying batch.
@@ -131,7 +206,13 @@ def main():
         return
     require(lock.is_file() and not lock.is_symlink() and load(lock)==bundle,
             '尚未绑定或作品、来源和说明发生变化，须按当前版重审')
+    notes=set()
     for v in d['works']:
+        if 'visual' in v:
+            note=(v['visual']['series'],re.sub(r'\s+','',str(v.get('review',''))))
+            require(note not in notes and note[1] not in ('通过','一致','已核','无误'),
+                    '请按本件实际画面记录差异与核对结论 '+v['file'])
+            notes.add(note)
         require(v.get('status')=='通过' and all(filled(v.get(k)) for k in ('rights','review','credit')),
                 '未核作品、来源或权利 '+v['file'])
     print('研究记录',len(d['research']),'条，作品',len(d['works']),'件，记录与文件一致。内容与权利需核实原件。')

@@ -3,7 +3,6 @@
 Never run init on an existing file or replace a prescribed buyer's template.
 """
 import argparse
-import re
 import sys
 from pathlib import Path
 try:
@@ -26,7 +25,7 @@ SPEC = [
     ('Heading 2',3,16,2,Align.LEFT,28.9),
     ('Heading 3',1,16,2,Align.LEFT,28.9),
     ('Heading 4',1,16,2,Align.LEFT,28.9),
-    ('Caption',1,14,0,Align.CENTER,24),
+    ('Caption',1,16,0,Align.CENTER,28.9),
     ('Footer',4,14,0,Align.LEFT,18),
     ('目录标题',0,22,0,Align.CENTER,34),
     ('目录条目',1,16,0,Align.LEFT,28.9),
@@ -183,6 +182,21 @@ def inspect(path,fonts=FONTS):
             require(f.color.rgb is None or str(f.color.rgb)=='000000',f'段{i} 彩色正文')
             for r in run._r.xpath('w:rPr/w:rFonts'):
                 require(r.get(qn('w:eastAsia'),fonts[family])==fonts[family],f'段{i} 手改中文字体')
+    # Also inspect table cells, text boxes, fields and hyperlinks missed by d.paragraphs.
+    style_sizes={st.get(qn('w:styleId')):st.xpath('./w:rPr/w:sz/@w:val')
+                 for st in d.styles.element.xpath('./w:style')}
+    for i,para in enumerate(d.element.body.xpath('.//w:p'),1):
+        if not para.xpath('.//w:t'):continue
+        for run in para.xpath('./w:r|./w:hyperlink/w:r|./w:fldSimple/w:r'):
+            if not any((t.text or '').strip() for t in run.xpath('./w:t')):continue
+            sizes=run.xpath('./w:rPr/w:sz/@w:val')
+            if not sizes:
+                style_ids=run.xpath('./w:rPr/w:rStyle/@w:val') or para.xpath('./w:pPr/w:pStyle/@w:val')
+                if style_ids:
+                    sizes=style_sizes.get(style_ids[0],[])
+            if sizes and float(sizes[0])<32:
+                errors.append(f'正文或表内第{i}段出现小于三号的字，移入正文或核对指定原表')
+                break
     require(paragraphs>0,'未检测到实写正文')
     return list(dict.fromkeys(errors))
 

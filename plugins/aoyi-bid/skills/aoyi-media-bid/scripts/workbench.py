@@ -9,6 +9,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -131,7 +132,7 @@ def make_revision(base, row, number, reason, mode="B"):
     work.mkdir()
     (work/'records').mkdir()
     write(work/'job.json',dict(package=row['package'], revision=number, intake=row, reason=reason,
-                               created=stamp(),mode=mode))
+                               created=stamp(),mode=mode,communication_check=True,delivery_check=True))
     print(row['package'],work.name,'协同模式',mode,reason)
 
 
@@ -191,9 +192,11 @@ def record(work,a):
     print('已记续写位置',work.parent.name,work.name,number)
 
 
-def call(tool,*args):
-    cmd=[sys.executable,'-B',str(HERE/(tool+'.py'))]+[str(x) for x in args]
-    result=subprocess.run(cmd,env=dict(os.environ,PYTHONIOENCODING='utf-8'),
+def call(tool,*args,cache=None):
+    entry=[str(HERE/(tool+'.py'))] if cache is None else [str(HERE/'pages.py'),tool]
+    cmd=[sys.executable,'-B',*entry,*map(str,args)]
+    result=subprocess.run(cmd,input=json.dumps(str(cache)) if cache is not None else None,
+                          env=dict(os.environ,PYTHONIOENCODING='utf-8'),
                           capture_output=True,encoding='utf-8',errors='replace')
     print((result.stdout+result.stderr).strip())
     return result.returncode==0
@@ -220,6 +223,11 @@ def compare_prior(work,key,num,review):
 
 
 def audit(work,row,num,draft):
+    with tempfile.TemporaryDirectory(prefix='aoyi-audit-') as cache:
+        return _audit(work,row,num,draft,Path(cache).resolve())
+
+
+def _audit(work,row,num,draft,cache):
     key=row['package']
     issues=[]
     from decisions import Log
@@ -242,10 +250,30 @@ def audit(work,row,num,draft):
                 if not draft and item.get('simulation'):
                     issues.append('演练票不得用于整包验收')
             data[name]=item
-            if not call(name,'check',p):
+            if not call(name,'check',p,cache=cache if name=='manuscript' else None):
                 issues.append(name)
         except ERROR as e:
             issues.append(name+' '+str(e))
+    trace_required=load(inside(work,'job.json')).get('communication_check') or any(
+            (work/name).exists() for name in ('signal.json','trace.json'))
+    if trace_required:
+        try:
+            args=['check',inside(work,'signal.json'),inside(work,'trace.json'),
+                  '--manuscript',inside(work,'manuscript.json')]
+            if not draft:
+                args.extend(['--volume',inside(work,'volume.json')])
+            if not call('propagation',*args,cache=cache):
+                issues.append('逐项取材与正文追溯')
+            else:
+                from interfaces import match_portfolio
+                plan=load(args[1])
+                match_portfolio(plan, data.get('portfolio',{}))
+                if (load(inside(work,'job.json')).get('delivery_check') or (work/'rehearsal.json').exists()) and any(
+                        t['task']!='proof' for t in plan['tasks'].values()):
+                    if not call('rehearsal','check',work):
+                        issues.append('履约排程与费用归属')
+        except ERROR as exc:
+            issues.append('逐项取材与正文追溯 '+str(exc))
     if 'commercial' in data and row.get('bidder') and row['bidder']!=data['commercial'].get('bidder'):
         issues.append('核对登记投标主体与商务清单')
     scenes=data.get('portfolio',{}).get('scenes',[])
@@ -266,8 +294,9 @@ def audit(work,row,num,draft):
             require(all(Path(n).name==n and n.lower().endswith('.pdf') for n in docs),
                     '分册放在本版目录，使用 PDF 文件名')
             pdfs=[inside(work,n) for n in docs]
-            if not call('review_bid','final',path,*pdfs):
-                issues.append('整包页数、限页或证据')
+            options=['--check-reading'] if trace_required else []
+            if not call('review_bid','final',path,*pdfs,*options,cache=cache):
+                issues.append('整包页数、限页、证据或原句定位')
             cross_check_final(data,volume,issues)
         except ERROR as e:
             issues.append('成册 '+str(e))

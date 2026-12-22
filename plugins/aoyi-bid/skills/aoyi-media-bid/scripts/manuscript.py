@@ -9,14 +9,14 @@ import re
 import struct
 import sys
 import tempfile
-import unicodedata
-from collections import defaultdict
+from collections import defaultdict, deque
 from decimal import Decimal
 from xml.etree import ElementTree as ET
 from zipfile import ZipFile, BadZipFile
 
 sys.dont_write_bytecode = True
 import check_glb
+from pages import compact, extract_pdf, locate
 
 
 def require(test, msg):
@@ -31,10 +31,6 @@ def filled(s):
 def template(package, revision):
     return dict(package=package, revision=revision, documents={}, supporting={}, facts=[], no_facts="",
                 old_names=[], blind={}, anchors=[], unlinked_basis="", reviews={})
-
-
-def compact(text):
-    return re.sub(r"\s+", "", unicodedata.normalize("NFKC", text))
 
 
 def number(value):
@@ -94,29 +90,27 @@ def read_docx(path):
             if not re.fullmatch(r"word/(document|header\d*|footer\d*|comments|footnotes|endnotes)\.xml", filename):
                 continue
             main = filename == "word/document.xml"
-            for i, p in enumerate(ET.fromstring(z.read(filename)).iter(w+"p"), 1):
+            root = ET.fromstring(z.read(filename))
+            # 图题和屏幕阅读器的替代文字也属于交付文案。只读，不改图或原件。
+            for i, item in enumerate(root.iter(), 1):
+                if item.tag.rsplit("}", 1)[-1] in ("docPr", "cNvPr"):
+                    for attr in ("title", "descr"):
+                        if item.get(attr):
+                            extra.append((f"{filename} 图文{i} {attr}", item.get(attr)))
+            for i, p in enumerate(root.iter(w+"p"), 1):
                 text = "".join(t.text or "" for t in p.iter(w+"t"))
                 label = ("" if main else filename+" ") + f"段{i}"
                 (body if main else extra).append((label, text))
     return body, extra
 
 
-def extract(path):
+def extract(path, expected=None):
     suffix = path.suffix.lower()
     if suffix == ".docx":
         return read_docx(path)
     if suffix == ".pdf":
-        try:
-            from pypdf import PdfReader
-        except ImportError as exc:
-            raise ValueError("读取 PDF 需 pypdf，可另用经核对的 Word 稿初筛") from exc
-        try:
-            reader = PdfReader(path)
-            body = [(f"页{i}", page.extract_text() or "") for i, page in enumerate(reader.pages, 1)]
-            meta = [(f"属性{k}", str(v)) for k, v in (reader.metadata or {}).items()]
-            return body, meta
-        except Exception as exc:
-            raise ValueError("PDF 读取失败，先检查文件和访问权限 "+path.name) from exc
+        lines, meta = extract_pdf(path, expected)
+        return [(f"页{i}", row) for i, row in enumerate(lines, 1)], [tuple(pair) for pair in meta]
     return [(f"行{i}", s) for i, s in enumerate(path.read_text(encoding="utf-8-sig").splitlines(), 1)], []
 
 
@@ -200,6 +194,144 @@ def shared(data, paths, texts):
     return errors
 
 
+# 限定短语或显式注记。单独的否定词、应急条件、合同依据、图名不触发。
+# 只定位制作旁注，避免拦截项目本身的智能交互、功能说明和验收要求。
+_TOOL = r"(?:人工智能|生成式人工智能|AIGC|AI|Imagen(?:[0-9.]+)?|Midjourney|DALL[-·]?E(?:[0-9]+)?|ChatGPT)"
+_ART = r"(?:插画|插图|图像|图片|配图|手绘|绘图|绘画|画面|图示|效果图|示意图|概念图|主视觉|渲染图|海报|分镜|图稿|创作|制图|设计稿|制作|绘制|渲染|生成图)"
+_NOTE = re.compile(
+    rf"[(【\[](?!(?:AI|人工智能)[)】\]])(?:(?:本图|此图|图像|插图|图片|画面|配图|插画|图源|来源)[:为]?)?(?:由|使用|采用|借助)?{_TOOL}"
+    rf"(?:(?:工具|技术|模型)?(?:辅助|生成|合成|参与|智能|自动|协助|制作|绘制|绘画|创作|出图|制图|绘图|绘|作图|渲染|完成|内容|的|[-‐]?(?:generated|assisted)){{0,4}}(?:{_ART})?)"
+    r"(?:完成|生成|制作|绘制)?[)】\]]"
+    rf"|(?:本图|此图|插画|插图|配图|图像|图片|画面|图源|绘制方式|插画来源|制作工具|生成工具)(?:系|为|是|[:]|由|采用|使用|来自){{1,3}}{_TOOL}"
+    rf"(?:(?:工具|技术|模型)?(?:辅助|生成|合成|绘制|设计|制作|渲染|绘画|创作|完成)|(?=$|[。!?;,)]))"
+    rf"|(?:^|[:]){_TOOL}(?:辅助|生成|合成|智能|自动|协助|参与){{1,3}}(?:的)?(?:{_ART})?(?:完成|制作)?(?=$|[。;!?)】])"
+    rf"|{_TOOL}(?:辅助|生成|合成|协助){_ART}(?=$|[。;!?】)])"
+    r"|(?:^|[(【\[])(?:AI[-‐]?(?:generated|assisted)(?:artwork|illustration|image|art|graphic)?)(?=$|[)】\]])",
+    re.I,
+)
+_NOTE_LABEL = "图文制作旁注"
+
+COPY_FLAGS = (
+    (_NOTE_LABEL, _NOTE),
+    ("防御性措辞", re.compile(
+        r"仅供(?:参考|示意|展示|内部讨论)|不构成(?:任何|最终|实际|正式|履约|实质性){0,2}承诺"
+        r"|(?:最终|实际|具体)(?:效果|呈现|方案|内容)?以(?:实际(?:情况|效果|交付|落地|执行|呈现)?|实物|现场实际情况)为准"
+        r"|(?:^|[。!?;])(?:我方|我公司|本公司)(?:概不负责|不承担任何责任)|如有(?:不妥|疏漏|不足),?敬请")),
+    ("空泛套话", re.compile(
+        r"众所周知|毋庸置疑|不言而喻|值得(?:一提|强调)的是|在此不再赘述"
+        r"|(?:我方|我们|本公司)(?:将|将会)?(?:一如既往地?|本着高度的责任感|秉承.{0,12}服务理念)"
+        r"|(?:全方位|全链路|多维度)[、,]?(?:多角度|多层次|立体化|全覆盖|全周期)(?:地)?(?:赋能|助力|保障|推进)"
+        r"|(?:圆满完成各项任务|为项目(?:的)?顺利实施保驾护航)")),
+    ("图下注脚或辅助小字", re.compile(
+        r"(?:^|[。!?;])[*_#※(【]*(?:图注|图下注|脚注|小字(?:说明)?|辅助(?:小字|说明)|注)[:：]"
+        r"|<small(?:>|/)|\[\^[^\]]{1,24}\]:", re.I)),
+)
+
+
+def copy_issues(key, lines, extra):
+    """按文件检查可提取正文。只给定位和改写方向，避免在记录中复述敏感句子。"""
+    recent = deque(maxlen=3)
+    for loc, text in lines:
+        for label, pattern in COPY_FLAGS:
+            for match in pattern.finditer(text):
+                yield f"{key} {loc} 字符{match.start()+1} {label}，改写自拟文字或核对采购原文"
+        for i, sentence in enumerate(re.split(r"[。!?;]+", text), 1):
+            clean = re.sub(r"[\W_]+", "", sentence)
+            if not clean:
+                continue
+            where = f"{loc} 第{i}句"
+            if len(clean) >= 12:
+                for old, previous in reversed(recent):
+                    if clean == old:
+                        yield f"{key} {where} 与{previous} 近距离重复句，合并自拟内容或核对采购原文"
+                        break
+            recent.append((clean, where))
+    for loc, text in list(extra) + [("文件名", Path(key).stem)]:
+        for match in _NOTE.finditer(compact(text)):
+            yield f"{key} {loc} 字符{match.start()+1} {_NOTE_LABEL}，复查图名与交付文字"
+        if loc.startswith(("word/footnotes.xml ", "word/endnotes.xml ")) and text.strip():
+            yield f"{key} {loc} 脚注或尾注，必要信息并入正文或核对采购原文"
+
+
+# 只找具体可返工的句型。全册按交稿顺序单遍扫描，保留有限窗口和命中位置。
+# 不据此判断作者身份，也不改写采购原文、技术名词或金额。
+VOICE_LEAD = re.compile(
+    r"^(?:在[^,。!?;]{1,20}(?:方面|层面|维度|环节|领域),|(?:围绕|针对)[^,。!?;]{1,18},)"
+    r"(?:我们|我方|本项目|本方案)(?:将|将会)")
+VOICE_FRAME = re.compile(
+    r"(?:以[^,。!?;]{1,14}为(?:核心|引领|抓手|导向|依托|支撑|驱动|牵引),?){2}")
+VOICE_SIGNPOST = re.compile(
+    r"^(?:值得注意的是|需要指出的是|需要强调的是|更为重要的是|从某种意义上说|不难看出|显而易见)[,:]")
+VOICE_TURN = re.compile(
+    r"(?:不仅仅是|不只是|不仅是|不止是|绝非|并非|不是)一(?:次|场|种|项)[^,。!?;]{1,20},"
+    r"(?:更是|而是|更在于)一(?:次|场|种|项)")
+VOICE_BUZZ = re.compile(
+    r"深度赋能|全域赋能|精准赋能|多维赋能|全域联动|多维联动|协同增效|提质增效|"
+    r"全链路打通|打通全链路|全域触达|价值跃升|价值共振|强势破圈|持续破圈|打破圈层壁垒")
+VOICE_END = re.compile(
+    r"(?:(?:谱写|书写|续写|擘画|共绘|奏响)[^,。!?;]{0,18}(?:新篇章|新蓝图|新乐章|新画卷)"
+    r"|为[^,。!?;]{1,20}(?:高质量发展|跨越式发展)注入(?:强劲|澎湃|不竭|全新|源源不断的)?(?:新动能|新动力|新活力)"
+    r"|让[^,。!?;]{1,16}焕发(?:出)?(?:前所未有的|新的|全新的)?生机与活力)$")
+VOICE_CLAIM = re.compile(
+    r"^(?:从而|进而|由此|以此|同时|并|也)?(?:我们将|本项目将|这将|实现)?"
+    r"(?:进一步|不断|持续|全面|有效|显著|大幅|切实|充分|稳步|不断地|更好地){0,2}"
+    r"(?:提高|提升|增强|扩大|加强|强化|增加|改善)(?:了)?"
+    r"((?:品牌|活动|项目|城市|区域|产品)(?:的)?(?:影响力|知名度|美誉度|曝光度|辨识度)|"
+    r"(?:受众|用户|公众|游客)(?:的)?(?:参与度|体验感|满意度|获得感)|传播(?:效果|成效|效能))$")
+
+
+def voice_issues(passages):
+    """有界的文风线索。短句按原词序定位，相同模式集中提示，正文留在原稿中。"""
+    repeats = defaultdict(lambda: deque(maxlen=3))
+    last_claim = {}
+    flagged = defaultdict(list)
+
+    def remember(label, positions):
+        flagged[label].append(positions)
+
+    sequence = 0
+    for location, text in passages:
+        for idx, sentence in enumerate(re.split(r"[。!?;]+", text), 1):
+            if not sentence:
+                continue
+            sequence += 1
+            # 跳过明显的引号内文案、片中对白和受保护的表式语句。其余由总编复读。
+            if re.search(r'[“”「」『』"《》]|^(?:旁白|对白|台词|口播|标语|宣传语|标题|原文|采购要求|承诺书)[:：]', sentence):
+                continue
+            where = f"{location} 第{idx}句"
+            if VOICE_END.search(sentence):
+                remember("空泛升华，检查是否该在成果或动作处收笔", where)
+            if len(set(VOICE_BUZZ.findall(sentence))) >= 3:
+                remember("抽象词连用，说明执行者、对象和具体变化", where)
+
+            for kind, pattern in (("重复套用段首", VOICE_LEAD), ("排比框架反复套用", VOICE_FRAME),
+                                  ("高频过渡语", VOICE_SIGNPOST), ("反复用转折抬高立意", VOICE_TURN)):
+                if not pattern.search(sentence):
+                    continue
+                window = repeats[kind]
+                window.append((sequence, where))
+                if len(window) == 3 and sequence - window[0][0] <= 9:
+                    remember(kind + "，并读三处，留下不同的判断或操作",
+                             "、".join(x[1] for x in window))
+                    window.clear()
+
+            # 仅比较独立的短结论，保留不同对象、时间、数字、动作和条件。
+            m = VOICE_CLAIM.fullmatch(sentence)
+            if m:
+                claim = m[1].replace("的", "")
+                if claim in ("传播成效", "传播效能"):
+                    claim = "传播效果"
+                if claim in last_claim:
+                    before, previous, old = last_claim[claim]
+                    if sequence - before <= 5 and old != sentence:
+                        remember("疑似同义复述，核对后一处新增了哪项证据", previous+"、"+where)
+                last_claim[claim] = (sequence, where, sentence)
+
+    for label, locations in flagged.items():
+        for start in range(0, len(locations), 4):
+            yield f"{label}。请逐组复读 " + " / ".join(locations[start:start+4])
+
+
 def screen(data, paths):
     texts, passages, issues, failures = {}, [], [], []
     stale, blind = data["old_names"], data["blind"]
@@ -208,7 +340,8 @@ def screen(data, paths):
     for key, path in paths.items():
         if path.suffix.lower() == ".glb":
             continue
-        body, extra = extract(path)
+        rec = data["documents"][key] if key in data["documents"] else data["supporting"][key]
+        body, extra = extract(path, rec["sha256"])
         lines = texts[key] = [(loc, compact(txt)) for loc, txt in body]
         require(any(txt for _, txt in lines), key+" 无可提取正文，须另核原图")
         private = blind.get(key, [])
@@ -221,6 +354,8 @@ def screen(data, paths):
                     if compact(word).casefold() in text.casefold():
                         issues.append(f"{key} {loc} {kind}词第{i}项")
         if key in data["documents"]:
+            if data["anchors"] or not filled(data.get("fixed_basis")):
+                issues.extend(copy_issues(key, lines, extra))
             for loc, text in lines:
                 if not text and path.suffix.lower() == ".pdf":
                     issues.append(f"{key} {loc} 无可提取文字，核图")
@@ -231,13 +366,22 @@ def screen(data, paths):
     for mark in anchors:
         key, quote = mark["file"], mark["quote"]
         require(key in data["documents"] and filled(quote) and filled(mark["because"]), "须填写正文、原句和项目依据")
-        hits = [loc for loc, text in texts[key] if compact(quote) in text]
+        if paths[key].suffix.lower() == ".pdf":
+            spans = locate([text for _, text in texts[key]], quote)
+            hits = [f"页{a}" if a == b else f"页{a}-{b}" for a, b in spans]
+            if len(hits) > 1:
+                failures.append(key+" 专属原句有多个页位，须复核 "+ "、".join(hits[:8]))
+                continue
+        else:
+            hits = [loc for loc, text in texts[key] if compact(quote) in text]
         if not hits:
             failures.append(key+" 未找到项目专属原句，核实是否改稿")
         else:
             print("专属原句位置", key, "、".join(hits[:8]))
     failures.extend(shared(data, paths, texts))
     issues.extend(similar(passages))
+    if anchors:
+        issues.extend(voice_issues(passages))
     reviews = data["reviews"]
     require(isinstance(reviews, dict), "reviews 须为逐条复核记录")
     ids = set()

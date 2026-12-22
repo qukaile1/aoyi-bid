@@ -8,6 +8,7 @@ import re
 import sys
 
 import workbench as wb
+import investment
 
 KNOWN = ("中标", "未中标")
 STATES = KNOWN + ("未投", "待核", "未公示", "项目终止")
@@ -19,7 +20,7 @@ FIELDS = (*METRICS, "bid", "award", *SCORES)
 def template(package, revision):
     return dict(package=package, revision=revision, result="待核", basis="", project_type="",
                 methods=[], amount_basis="", score_origin="", maxima={k: None for k in SCORES},
-                sources={k: "" for k in FIELDS}, losses=[], hypothesis="", next="",
+                sources={k: "" for k in (*FIELDS,"bid_rank")}, bid_rank=None, rank_total=None, rank_basis="", losses=[], hypothesis="", next="",
                 **{k: None for k in FIELDS})
 
 
@@ -61,6 +62,15 @@ def review(item):
             wb.require(key != "profit" or state == "中标", "仅中标包能记录实际履约利润")
             wb.require(key != "award" or state in KNOWN, "结果无定论时不填中标金额")
             wb.require(key != "bid" or state != "未投", "未投不能填实际报价")
+    rank = item.get("bid_rank")
+    total = item.get("rank_total")
+    if rank is not None or total is not None:
+        wb.require(state in KNOWN and item.get("rank_basis") in ("正式报价升序", "正式评审价升序"),
+                   "报价名次须来自本包正式记录，不能填综合排序")
+        actual(item["sources"]["bid_rank"])
+        wb.require(type(rank) is int and rank > 0 and (total is None or
+                   type(total) is int and total >= rank), "报价名次或参排名额无效")
+        scores.append(f"{item['rank_basis']} 第{rank}名" + (f"（共{total}家）" if total else "（总数未披露）"))
     losses = item.get("losses", [])
     wb.require(isinstance(losses, list), "失分记录须为数组")
     seen = set()
@@ -95,12 +105,34 @@ def init(path, key, number):
     print("已建立待核记录。仅填已获准的真实结果，不复制模拟评审分。")
 
 
+def group_summary(tiers):
+    for level in (*investment.LEVELS, "未分级"):
+        members = tiers.get(level)
+        if not members:
+            continue
+        known = [it for it,_ in members if it["result"] in KNOWN]
+        wins = sum(it["result"] == "中标" for it in known)
+        rate = f"{wins}/{len(known)}（{wins/len(known):.1%}）" if known else "暂无已核样本"
+        print("投入", level, "中标率", rate, "分母外", len(members)-len(known), "包")
+        for name in ("technical","price"):
+            fractions = [values[name]/Decimal(str(it["maxima"][name])) for it,values in members if name in values]
+            print(SCORES[name]+"得分率", f"逐包等权 {sum(fractions)/len(fractions):.1%}，{len(fractions)} 包"
+                  if fractions else "暂无实录")
+        for name, label in METRICS.items():
+            entries = [v[name] for _,v in members if name in v]
+            print(label, f"合计 {sum(entries)}，已填 {len(entries)} 包" if entries else "暂无实录")
+        ranks = [it for it,_ in members if it.get("bid_rank") is not None]
+        print("报价排序有正式依据", len(ranks), "包，分包列示，不合并不同排序口径。")
+
+
 def report(root, package=None):
     rows = wb.validate(wb.load(wb.inside(root, "batch.json")))
     selected = [r for r in rows if package is None or r["package"] == package]
     wb.require(selected, "批次中无该包")
     states, losses = Counter(), Counter()
     groups, metrics = defaultdict(Counter), defaultdict(list)
+    tiers = defaultdict(list)
+    grade_errors = False
     for row in selected:
         key = row["package"]
         try:
@@ -116,7 +148,18 @@ def report(root, package=None):
             sector = str(row.get("sector") or "行业待分")
             kind = item.get("project_type") or "类型待分"
             methods = list(dict.fromkeys(m.strip() for m in item.get("methods", [])))
-            print(key, sector, kind, state, " / ".join(methods), "，".join(scores))
+            tier = "未分级"
+            try:
+                src = wb.inside(work, "investment.json", False)
+                if src.exists():
+                    record = wb.load(src)
+                    wb.same(record, key, n)
+                    tier = investment.confirmed(record) or tier
+            except wb.ERROR as exc:
+                grade_errors = True
+                print(key, "投入依据异常，仅计入未分级",exc)
+            tiers[tier].append((item, values))
+            print(key, sector, kind, state, "投入",tier, " / ".join(methods), "，".join(scores))
             print("内部假设", item.get("hypothesis") or "暂无", "下次验证", item.get("next") or "未形成结论")
             states[state] += 1
             losses.update(seen)
@@ -137,11 +180,12 @@ def report(root, package=None):
     for name, label in METRICS.items():
         entries = metrics[name]
         print(label, f"合计 {sum(entries)}，已填 {len(entries)} 包" if entries else "暂无实录")
+    group_summary(tiers)
     for name, count in sorted(losses.items()):
         if count > 1:
             print("重复失分", name, count, "包，复读原始反馈后决定是否调整做法")
     print("仅统计已登记证据的历史样本。缺值不作零分，不能预测胜率或推断因果。")
-    return int(bool(states["异常"]))
+    return int(bool(states["异常"]) or grade_errors)
 
 
 def main(argv=None):

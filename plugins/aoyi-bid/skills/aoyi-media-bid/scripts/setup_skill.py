@@ -10,7 +10,22 @@ import shutil
 import sys
 import tempfile
 
-VERSION = '4.1.0'
+VERSION = '5.1.0'
+V51_FILES = {'scripts/pages.py', 'references/select.md', 'references/workbench.md'}
+V501_FILES = {'scripts/svg_review.py','scripts/visuals.py','references/visuals.md'}
+V5_FILES = {
+    'scripts/investment.py',
+    'scripts/proposal.py',
+    'scripts/rehearsal.py',
+    'scripts/reading.py',
+    'references/investment.md',
+    'references/art-direction.md',
+    'references/campaign.md',
+    'references/rehearsal.md',
+    'references/reading.md',
+}
+V43_FILES = {'scripts/interfaces.py', 'references/interaction.md', 'references/editing.md'}
+V42_FILES = {'scripts/propagation.py', 'scripts/communication.py', 'scripts/ima_reader.py', 'references/propagation.md'}
 NAME = 'aoyi-media-bid'
 SOURCE = Path(__file__).resolve().parents[1]
 MANIFEST = 'scripts/files.json'
@@ -83,6 +98,16 @@ def manifest(folder, current=True):
         required.update(V4_FILES)
     if number >= (4, 1, 0):
         required.update(V41_FILES)
+    if number >= (4, 2, 0):
+        required.update(V42_FILES)
+    if number >= (4, 3, 0):
+        required.update(V43_FILES)
+    if number >= (5, 0, 0):
+        required.update(V5_FILES)
+    if number >= (5, 0, 1):
+        required.update(V501_FILES)
+    if number >= (5, 1, 0):
+        required.update(V51_FILES)
     if not isinstance(files, dict) or not required.issubset(files):
         raise ValueError('文件清单不完整')
     if len({name.lower() for name in files}) != len(files):

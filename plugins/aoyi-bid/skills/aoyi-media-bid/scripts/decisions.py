@@ -61,6 +61,39 @@ def selected(reply, key, option):
                             +key+r'(?:项|方案)?', s.upper()) is not None)
 
 
+def edit_request(reply):
+    """Only a concrete local edit can trigger rework. Never use this to approve."""
+    s=re.sub(r'\s+','',unicodedata.normalize('NFKC',reply)).rstrip('。.!！')
+    part=r'(?:第[一二三四五六七八九十百零两0-9]+[页段章节行]|样章|封面|目录|海报|正文|主视觉|开头|结尾|标题|主标题|副标题|文案|配色|字号|图片|插图|图注)'
+    target=part+r'(?:的?'+part+r'){0,3}'
+    prefix=r'(?:请)?(?:本包|这个包|当前包)[:,]?(?:请)?(?:仅|只)?'
+    if re.search(r'包|标段|如果|前提|条件|否则|除非|的话|也许|可能|或者|还是|同意|通过|确认|批准|'
+                 r'提交|递交|报价|定价|签章|用印|外发|发布|然后|顺便|同时|并|再|若|选|就|或|待定|随便|看看',
+                 re.sub('^'+prefix,'',s)):
+        return False
+    change=r'(?:把|将)?'+target+r'(?:改成|改为|换成|换为|调整为)[\w“”「」《》]{1,60}'
+    return bool(re.fullmatch(prefix+r'(?:(?:改|修改|重写|删掉|删除|精简|缩短|改写)'+target+
+                             r'|'+change+r')(?:,?其他不变)?',s))
+
+
+def matches_card(card,text,edit):
+    if edit:
+        return [k for k,v in card['options'].items() if card['kind']=='gate' and v['action']=='revise']
+    names=(card['question'].strip().rstrip('？?。:：'),card['id'].rsplit('/',1)[1],'本包','这个包','当前包')
+    forms=[text]
+    for name in names:
+        if name and text.startswith(name):
+            forms.append(text[len(name):].lstrip(' :：'))
+    return [k for k,v in card['options'].items() if any(selected(s,k,v) for s in forms)]
+
+
+def check_reopen(card,by,reply):
+    check_person(by,reply)
+    if card['kind']=='gate' and card['state']=='approve' and edit_request(reply):
+        return
+    check_command('reopen',by,reply)
+
+
 def object_fields(pairs):
     d={}
     for k,v in pairs:
@@ -96,8 +129,8 @@ def validate(card):
         need(real(card['replace']),'缺被替换的确认卡号')
 
 
-def describe(card):
-    print(card['id'],STEPS[card['stage']],LABELS[card['state']],'｜',card['role'])
+def describe(card,grouped=False):
+    print(card['id'],'' if grouped else STEPS[card['stage']],LABELS[card['state']],'｜',card['role'])
     print(card['question'],'\n依据与风险',card['basis'])
     for k,v in sorted(card['options'].items()):
         print(' ',k, v['label'],'·',v['impact'])
@@ -165,25 +198,36 @@ class Log:
         elif op=='start':
             check_command(op,event['by'],event['reply'],event['stage'])
             self.active=event['stage']
+        elif op=='answers':
+            choices=self.resolve(event['by'],event['reply'],event['choices'])
+            need(choices==event['choices'],'多项答复与所选事项不一致')
+            for ref,key in choices.items():
+                self.record_answer(dict(event,id=ref,choice=key))
         elif op in ('answer','reopen'):
             c=self.items[event['id']]
             check_person(event['by'],event['reply'])
             if op=='answer':
                 key=event['choice']
                 option=c['options'][key]
-                need(selected(event['reply'],key,option),'答复和选项不一致')
-                c['state']=option['action']
-                c['answer']=event
-                if c['kind']=='gate' and c['state']=='approve':
-                    self.active=None
+                raw=event['reply'].strip()
+                need(selected(raw,key,option) or key in matches_card(c,raw,edit_request(raw)),
+                     '答复和选项不一致')
+                self.record_answer(event)
             else:
-                check_command(op,event['by'],event['reply'])
+                check_reopen(c,event['by'],event['reply'])
                 self.invalidate(c['stage'],'reopen')
                 c['state']='reopen'
                 self.active=None
         else:
             raise ValueError('未识别的决策记录')
         self.events.append(event)
+
+    def record_answer(self,event):
+        c=self.items[event['id']]
+        c['state']=c['options'][event['choice']]['action']
+        c['answer']=event
+        if c['kind']=='gate' and c['state']=='approve':
+            self.active=None
 
     def invalidate(self,step,state):
         for c in self.items.values():
@@ -304,27 +348,65 @@ class Log:
         self.append('ask',card=dict(data,hashes=hashes))
         describe(self.items[self.ref(len(self.events))])
 
-    def answer(self,ref,key,by,reply):
-        c=self.items[ref]
-        need(c['state'] in ('ask','hold'), '已答复、撤回或依据变化，不能沿用该卡')
+    def resolve(self,by,reply,refs=None):
+        """Resolve a whole reply before writing. No positional or partial answers."""
         check_person(by,reply)
-        key=key.strip().upper()
-        need(key in c['options'] and selected(reply,key,c['options'][key]),
-             '答复含糊或与所选项不符，请人明确回复选项字母或完整选项')
+        need(not re.search(r'另一个包|另一包|其他包|其它包|别的包|跨包|如果|除非|前提是|视情况|暂选',
+                           re.sub(r'\s+','',reply)),'涉及其他标包或附带条件，先澄清')
         need(not any(x['state']=='stop' for x in self.items.values()),'本包已停止')
-        if c['kind']=='gate' and c['options'][key]['action']=='approve':
-            self.require_prior(c['stage'])
-            need(not any(i!=ref and x['state']!='approve' and index(x['stage'])<=index(c['stage'])
-                         for i,x in self.items.items()),'本阶段或此前还有待确认事项')
-        self.append('answer',id=ref,choice=key,by=by,reply=reply)
-        print(ref,LABELS[c['state']],c['options'][key]['label'])
+        pending=[self.items[r] for r in (self.items if refs is None else refs)
+                 if self.items[r]['state'] in ('ask','hold')]
+        edit=edit_request(reply)
+        if edit:
+            need(sum(c['kind']=='gate' for c in pending)==1,'请明确要修改哪个阶段的成果')
+        # Existing full option labels may contain punctuation, including "A、标签".
+        whole=edit or (len(pending)==1 and matches_card(pending[0],reply.strip(),False))
+        parts=[reply] if whole else re.split(r'[,，;；、\n]+',reply.strip())
+        result={}
+        for part in parts:
+            matches=[(c['id'],k) for c in pending for k in matches_card(c,part.strip(),edit)]
+            need(len(matches)==1,'答复无法唯一对应本版待决事项，请明确问题和选择')
+            ref,key=matches[0]
+            need(ref not in result,'同一问题有多个答复')
+            result[ref]=key
+        cards=[self.items[r] for r in result]
+        need(len({(c['stage'],c['role']) for c in cards})==1,'只可合并同阶段、同一岗位的选择')
+        for ref,key in result.items():
+            c=self.items[ref]
+            action=c['options'][key]['action']
+            need(len(result)==1 or action!='stop','停止本包须单独确认')
+            if c['kind']=='gate' and action=='approve':
+                self.require_prior(c['stage'])
+                need(not any(i!=ref and x['state']!='approve' and index(x['stage'])<=index(c['stage'])
+                             for i,x in self.items.items()),'先解决本阶段或此前未决事项，再确认成果')
+        return result
+
+    def answer(self,ref,key,by,reply):
+        self.refresh()
+        if ref is None:
+            need(key is None,'请同时指定问题和选项')
+            choices=self.resolve(by,reply)
+            self.append('answers',choices=choices,by=by,reply=reply)
+        else:
+            need(key is not None,'请同时指定问题和选项')
+            key=key.strip().upper()
+            choices=self.resolve(by,reply,[ref])
+            need(choices=={ref:key},'答复与所选项不一致')
+            self.append('answer',id=ref,choice=key,by=by,reply=reply)
+        for r,k in choices.items():
+            c=self.items[r]
+            print(r,LABELS[c['state']],c['options'][k]['label'])
 
     def status(self):
         print('协同模式',self.mode, MODES[self.mode])
+        for step,title in STEPS.items():
+            pending=[c for c in self.items.values() if c['stage']==step and c['state']!='approve']
+            if pending:
+                print(title,'待处理',len(pending),'项')
+                for c in pending:
+                    describe(c,grouped=True)
         for c in self.items.values():
-            if c['state']!='approve':
-                describe(c)
-            else:
+            if c['state']=='approve':
                 a=c['answer']
                 print(c['id'],c['question'],a['by'],a['choice'],c['options'][a['choice']]['label'],
                       '沿用 '+c['origin'] if c.get('origin') else '')
@@ -349,10 +431,11 @@ def main():
             p.add_argument('--reason',required=True)
         if op=='ask':
             p.add_argument('card',type=Path)
-        if op in ('answer','reopen'):
+        if op=='reopen':
             p.add_argument('id')
         if op=='answer':
-            p.add_argument('choice')
+            p.add_argument('id',nargs='?')
+            p.add_argument('choice',nargs='?')
         if op in ('check','start'):
             p.add_argument('stage',choices=list(STEPS)+(['final'] if op=='check' else []))
         if op in ('answer','reopen','start'):
@@ -367,9 +450,9 @@ def main():
     elif a.op=='answer':
         log.answer(a.id,a.choice,a.by,a.reply)
     elif a.op=='reopen':
-        check_command(a.op,a.by,a.reply)
         need(a.id in log.items,'未找到本版确认卡')
         need('answer' in log.items[a.id],'尚未作答，请先处理该问题')
+        check_reopen(log.items[a.id],a.by,a.reply)
         log.append('reopen',id=a.id,by=a.by,reply=a.reply)
         log.status()
     elif a.op=='start':
@@ -389,7 +472,7 @@ def main():
             print(STEPS.get(a.stage,'终审记录'),'可按已确认范围继续，未授权定价、签章、递交或对外发布。')
     elif a.op=='history':
         for e in log.events:
-            print(e['at'],e['op'],e.get('id') or e.get('stage') or log.ref(e['seq']),
+            print(e['at'],e['op'],e.get('choices') or e.get('id') or e.get('stage') or log.ref(e['seq']),
                   e.get('by',''),e.get('reply',''),e.get('card',{}).get('question',''),
                   e.get('reason',''))
             for k,v in e.get('card',{}).get('options',{}).items():

@@ -49,6 +49,9 @@ def audit(path,start=1):
                 problems.append(where+' 页码内外侧错误')
             if abs(y/mm-26.4)>1.6 or any(abs(t[3]-14)>.2 for t in footer):
                 problems.append(where+' 页码字号或位置需核对')
+        small=sorted({round(t[3],1) for t in body if 0<t[3]<15.8})
+        if small:
+            problems.append(where+' 版心内疑似辅助小字（磅）'+str(small)+'，核对源稿、嵌图及采购指定格式')
         rows=[]
         for y,x,txt,size in sorted(body,reverse=True):
             if abs(size-16)>.2:continue

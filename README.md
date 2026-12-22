@@ -4,11 +4,17 @@
 
 **[下载团队安装包](https://github.com/qukaile1/aoyi-bid/releases/latest/download/aoyi-media-bid.zip)**　·　[一页说明](docs/quickstart.pdf)　·　[安装与升级](docs/install.md)　·　[版本记录](CHANGELOG.md)
 
-## V4.1 默认用 B 模式协同
+## V5.1.0 怎么用
+
+- **只改一处**　附上评分条款、相关技术要求和现稿，直接指定要改的段落、图件或审查范围。无需先搭建整包工作区。
+- **编制整包**　同一份评分计划用于选材、专业分工和作品安排。按章只补充本章所需材料。创作权限、交付范围或评分要求变化时，重新核对受影响的分工与证据。
+- **升级旧版**　未修改的 V4.1.0 独立版可以直接备份升级。插件版按原市场渠道更新。旧任务保留原稿和决定，续写前先核对版本与资料变化。
+
+## 整包默认用 B 模式协同
 
 整包编制时，**B 模式**请人确认是否参投、创意方向、标书规划、代表性样章、商务方案和最终预审稿。项目研究和模拟评审没有疑点时可继续。希望每个阶段都确认可选 A，只做指定的一步可选 C。
 
-**三种模式下，核对获准材料后仍拿不准，助手都要停下相关工作。** 它会列出选项、推荐理由与影响，等人明确选择。未回复不视为同意。选择按标包和版次记录，撤回决定或依据改变后重新确认受影响的事项。详见[协同规则](plugins/aoyi-bid/skills/aoyi-media-bid/references/collaboration.md)。
+**三种模式下，核对获准材料后仍拿不准，助手都要停下相关工作。** 助手合并同一标包、同一版、同阶段的独立问题，说明选项、推荐理由和影响。已确认且依据未变的事项不重复问。未回复不视为同意。选择按标包和版次记录，撤回决定或依据改变后重新确认受影响的事项。详见[协同规则](plugins/aoyi-bid/skills/aoyi-media-bid/references/collaboration.md)。
 
 ## 批量任务
 
@@ -18,7 +24,7 @@
 - [采购人研究与作品](plugins/aoyi-bid/skills/aoyi-media-bid/references/portfolio.md)把事实、推断、创意与实物关联。涵盖农业与教育场景。
 - [长篇一致性](plugins/aoyi-bid/skills/aoyi-media-bid/references/manuscript.md)检查复用风险和共享数字。[商务](plugins/aoyi-bid/skills/aoyi-media-bid/references/commercial.md)核本包证明、案例、成本与报价。
 - [六岗模拟评审](plugins/aoyi-bid/skills/aoyi-media-bid/references/panel.md)保留依据、分歧和返工意见。[真实结果复盘](plugins/aoyi-bid/skills/aoyi-media-bid/references/outcomes.md)另记来源与未知数据。
-- [V4.0 批量编标计划](docs/v4-plan.md)记录批量生产的设计范围。V4.1 的暂停和确认按[协同规则](plugins/aoyi-bid/skills/aoyi-media-bid/references/collaboration.md)执行。助手不会自动登录 LeadFlow 或 IMA，也不会代替人工审批、签章或递交。
+- [履约推演](plugins/aoyi-bid/skills/aoyi-media-bid/references/rehearsal.md)复核排期与资源。[评审试读](plugins/aoyi-bid/skills/aoyi-media-bid/references/reading.md)从评分条款追到正文、作品和证明，可核对跨相邻两页的引文。
 
 ## 三步开始
 
@@ -29,6 +35,10 @@
 > 请先核对来源和安装方式。已有插件版或本地改动时停下，保留原件。否则用 Python 3 运行 aoyi-media-bid/scripts/setup_skill.py --upgrade ，告诉我安装版本和备份位置。
 
 ## 直接复制一句
+
+**只改一个评分项**
+
+> $aoyi-media-bid 只用附件，按活动安全这一项的最高档和技术要求，改写我标出的两段。保留原有人员和时限，缺少的依据单列，其余章节不动。
 
 **C 模式，只做招标解析**
 
@@ -49,7 +59,8 @@
 ## 助手会做什么
 
 - 把评分办法、技术要求和合同履约义务对应到具体章节。缺证明时明确报缺，综合评分项不虚构子分。
-- 按采购内容选择创意方法，形成可执行的脚本、传播节奏和验收材料。展陈、活动与舞美项目按[空间美术指导](plugins/aoyi-bid/skills/aoyi-media-bid/references/spatial-art.md)落实到轮廓、材料和灯光。从[同一模型出图](plugins/aoyi-bid/skills/aoyi-media-bid/references/modeling.md)，按[评审记录](plugins/aoyi-bid/skills/aoyi-media-bid/references/scene-review.md)核对视角、质量和成本。
+- 按采购内容和受众问题[选择创意方法](plugins/aoyi-bid/skills/aoyi-media-bid/references/select.md)，形成可执行的脚本、传播节奏和验收材料。展陈、活动与舞美项目按[空间美术指导](plugins/aoyi-bid/skills/aoyi-media-bid/references/spatial-art.md)落实到轮廓、材料和灯光。从[同一模型出图](plugins/aoyi-bid/skills/aoyi-media-bid/references/modeling.md)，按[评审记录](plugins/aoyi-bid/skills/aoyi-media-bid/references/scene-review.md)核对视角、质量和成本。
+- [画面、分镜与演示](plugins/aoyi-bid/skills/aoyi-media-bid/references/visuals.md)按交付要求制作。流程图、架构图用可编辑 SVG。交互页面体现操作与反馈，要求点击时需制作并实测原型。
 - 交付可编辑 Word 预审稿和独立内部核对材料。指定模板和限页优先，普通技术正文以段落和作品为主。**每个标包整本至少 600 个有效页是奥意内部目标**，不代表采购法规要求。样章只按本次范围统计。
 - 识别缺件和版本差异。结果须由经办人复核，尤其是报价、团队、业绩、版权、签章和送达。助手不会自行递交或承诺中标。
 
@@ -59,7 +70,7 @@ V3.2.0 起，在 Codex 调用本技能开始新的编标任务时，技能指示
 
 版本检查仅访问 GitHub 的固定公开端点，不读取标书、不上传项目资料、账号或本机版本。网站可见正常网络请求信息。保密项目可声明“本次离线，不检查更新”，或预先设置 `AOYI_BID_OFFLINE=1`。该选项仅控制版本检查。Codex、企业资料库和第三方工具的权限及数据处理分别管理。
 
-仓库不包含企业资质、合同、案例原件、凭据、独立字体文件或客户素材。使用 IMA 等资料源须单独接入并授权。请勿在 GitHub 问题、讨论或提交中附上真实标书、个人信息和报价底稿。
+仓库不包含企业资质、合同、案例原件、凭据、独立字体文件或客户素材。使用 IMA 须单独接入并授权，只读本次允许的资料。明确要求“只用本次附件”时不读取内部资料库或本地副本。请勿在 GitHub 问题、讨论或提交中附上真实标书、个人信息和报价底稿。
 
 ## 维护与许可
 

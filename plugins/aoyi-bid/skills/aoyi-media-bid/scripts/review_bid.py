@@ -283,8 +283,11 @@ def review_documents(data, paths):
         require(isinstance(rec, dict), f"{name} 复核清单有误")
         if rec:
             require(rec.get("package") == data["package"], f"{name} 标包不符，禁止跨包合并")
-            require(rec.get("sha256") == sha, f"{name} 文件指纹不符，须对当前版本重新复核")
-        pages = list(pdf_pages(path))
+            require(rec.get("sha256") == sha, f"{name} 文件指纹不符，成册稿已更换或串包，须对当前版本重新复核")
+        try:
+            pages = list(pdf_pages(path))
+        except Exception as exc:
+            raise ValueError(f"无法读取 {name}，请核对 PDF 或运行环境。{exc}") from exc
         size = sizes[name] = len(pages)
         require(size, f"{name} 没有物理页")
         reviewed = ranges(rec.get("reviewed", ""), size)
@@ -322,20 +325,26 @@ def review_documents(data, paths):
     return sizes, valid
 
 
+def evidence_pages(e, sizes, valid):
+    """阅读索引和计页使用同一份分册顺序、跨册去重结果和完整页段。"""
+    if not isinstance(e, dict) or e.get("status") != "verified" or not filled(e.get("note")):
+        return set(), "证据缺失或未核"
+    name = e.get("file")
+    if not filled(name) or name not in valid:
+        return set(), "证据分册未定位"
+    refs = ranges(e.get("pages", ""), sizes[name])
+    missing = refs - valid[name]
+    if not refs or missing:
+        return refs, "证据未落到已核有效页 " + name + " " + (compact(missing) or "未填页段")
+    return refs, None
+
+
 def review_evidence(subs, sizes, valid):
     gaps = []
     for label, sub in subs:
-        e = sub.get("evidence")
-        if not isinstance(e, dict) or e.get("status") != "verified" or not filled(e.get("note")):
-            gaps.append(label + " 证据缺失或未核")
-            continue
-        name = e.get("file")
-        if not filled(name) or name not in valid:
-            gaps.append(label + " 证据分册未定位")
-            continue
-        refs = ranges(e.get("pages", ""), sizes[name])
-        if not refs or not refs <= valid[name]:
-            gaps.append(label + " 证据未落到已核有效页")
+        _, problem = evidence_pages(sub.get("evidence"), sizes, valid)
+        if problem:
+            gaps.append(label + " " + problem)
     for problem in gaps:
         print("待复核", problem)
     print(f"证据记录 {len(subs) - len(gaps)}/{len(subs)}。最高档条件需逐条人工审查，脚本不判分。")
@@ -347,7 +356,10 @@ def main():
     parser.add_argument("mode", choices=("plan", "sample", "final"))
     parser.add_argument("manifest", type=Path)
     parser.add_argument("pdf", nargs="*", type=Path)
+    parser.add_argument("--check-reading", action="store_true", help="终审同时复核同目录的原句与证据索引，不写文件")
     args = parser.parse_args()
+    if args.check_reading and args.mode != "final":
+        parser.error("仅 final 可联查阅读索引")
     if bool(args.pdf) != (args.mode != "plan"):
         parser.error("plan 只收 JSON，sample 另需样章 PDF，final 另需同包当前版本全部 PDF 分册")
     data = json.loads(args.manifest.read_text(encoding="utf-8-sig"))
@@ -376,6 +388,16 @@ def main():
             print("外部限制与内部下限冲突，递交版遵守采购限制。")
     gap = max(TARGET - n, 0)
     print(f"未达内部下限 {TARGET} 页，还差 {gap} 页。" if gap else f"本次{ '规划' if args.mode == 'plan' else '实核' }页数达到内部下限 {TARGET} 页。")
+    if args.check_reading:
+        from reading import read_index
+        folder = args.manifest.parent.resolve()
+        require([p.resolve() for p in args.pdf] == [folder / name for name in data["documents"]],
+                "联查请按本版清单顺序传入同目录全部 PDF")
+        _, gaps = read_index(folder, data, checked=(sizes, valid))
+        for problem in gaps:
+            print("阅读索引待复核", problem)
+        print("本版原句与证据索引待复核", len(gaps), "处，未写文件。")
+        evidence_ok = evidence_ok and not gaps
     return int(bool(gap or not evidence_ok or (cap is not None and physical > cap)))
 
 
