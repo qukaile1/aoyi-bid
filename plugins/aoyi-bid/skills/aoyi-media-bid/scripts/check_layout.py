@@ -1,0 +1,87 @@
+#!/usr/bin/env python3
+"""Inspect a rendered, continuously numbered, freely formatted A4 PDF. Read only."""
+import argparse
+import re
+import sys
+from collections import Counter
+from pathlib import Path
+
+def audit(path,start=1):
+    from pypdf import PdfReader
+    doc=PdfReader(str(path))
+    mm=72/25.4
+    problems=[]
+    fonts=Counter()
+    line_max=0
+    full_lines=0
+    if not doc.pages:
+        raise ValueError('空 PDF')
+    for no,page in enumerate(doc.pages,1):
+        box=page.cropbox
+        w,h=float(box.width),float(box.height)
+        where=f'PDF 第{no}页'
+        if page.rotation or abs(w-210*mm)>mm or abs(h-297*mm)>mm:
+            problems.append(where+' 尺寸、方向或裁剪框不符，检查采购原表例外')
+            continue
+        num=no+start-1
+        footer=[]
+        body=[]
+        def visit(text,cm,tm,font,size):
+            if not text.strip():return
+            x=tm[4]*cm[0]+tm[5]*cm[2]+cm[4]-float(box.left)
+            y=tm[4]*cm[1]+tm[5]*cm[3]+cm[5]-float(box.bottom)
+            name=re.sub(r'^/?(?:[A-Z]{6}\+)?','',str((font or {}).get('/BaseFont','?')))
+            fonts[(name,round(size,1))]+=len(text.strip())
+            if 9*mm<=y<34*mm:
+                footer.append((x,y,text.strip(),size))
+            elif y>h-36*mm:
+                problems.append(where+' 上白边内有文字，核对页眉及版心')
+            elif 34*mm<=y<=h-36*mm:
+                body.append((y,x,text.strip(),size))
+        page.extract_text(visitor_text=visit)
+        footer.sort()
+        value=''.join(re.sub(r'\s+','',s[2]) for s in footer)
+        if value!=f'—{num}—':
+            problems.append(where+' 页码、次序或一字线需复核')
+        elif footer:
+            x,y,_,_=footer[0]
+            if (num%2==1 and x<w/2) or (num%2==0 and x>w/2):
+                problems.append(where+' 页码内外侧错误')
+            if abs(y/mm-26.4)>1.6 or any(abs(t[3]-14)>.2 for t in footer):
+                problems.append(where+' 页码字号或位置需核对')
+        rows=[]
+        for y,x,txt,size in sorted(body,reverse=True):
+            if abs(size-16)>.2:continue
+            if not rows or abs(y-rows[-1][0])>2:
+                rows.append([y,[]])
+            rows[-1][1].append((x,txt))
+        pure=[''.join(t for x,t in sorted(parts)) for y,parts in rows]
+        pure=[s for s in pure if re.fullmatch('[一-鿿]+',s)]
+        full_lines+=sum(len(s)==28 for s in pure)
+        line_max=max(line_max,len(rows))
+        if len(rows)>22 or any(len(s)>28 for s in pure):
+            problems.append(where+' 疑似行数或字数超出常规版面，核对图文及换行')
+    print(f'实读 {len(doc.pages)} 个物理页。三号字最多每面 {line_max} 行，检测到 {full_lines} 行连续28个汉字。')
+    print('实际字体、字号、字符数（按出现频次）')
+    for (name,pt),chars in fonts.most_common(20):
+        print(f'  {name}　{pt:g} 磅　{chars} 字符')
+    print('核实字体有无替换。单独检查插图和原表。物理页数不得直接当作有效页数。')
+    return list(dict.fromkeys(problems))
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument('file',type=Path)
+    p.add_argument('--start',type=int,default=1,help='本文件第一面的可见页码')
+    args=p.parse_args()
+    if args.start<1:p.error('首页页码必须是正整数')
+    try:
+        problems=audit(args.file,args.start)
+    except ImportError:
+        sys.exit('需使用已装 pypdf 的 Python 环境')
+    except Exception as exc:
+        sys.exit('检查中止。'+str(exc))
+    for item in problems[:30]:print(item)
+    print('版面疑点',len(problems),'处。仍需逐页目检。')
+    return int(bool(problems))
+if __name__=='__main__':
+    sys.exit(main())

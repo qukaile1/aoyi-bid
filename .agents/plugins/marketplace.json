@@ -1,0 +1,20 @@
+{
+  "name": "aoyi-public",
+  "interface": {
+    "displayName": "奥意开源工具"
+  },
+  "plugins": [
+    {
+      "name": "aoyi-bid",
+      "source": {
+        "source": "local",
+        "path": "./plugins/aoyi-bid"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}

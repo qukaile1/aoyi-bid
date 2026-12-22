@@ -1,0 +1,10 @@
+{
+  "name": "aoyi-bid",
+  "version": "3.2.0",
+  "description": "奥意传媒标书助手，启动编标前检查公开版本，按评分办法逐项编写和核验。",
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "奥意传媒标书助手",
+    "shortDescription": "投标文件分析、逐项编写和有效页数复核"
+  }
+}
