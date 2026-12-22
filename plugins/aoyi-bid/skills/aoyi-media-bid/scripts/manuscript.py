@@ -80,7 +80,7 @@ def bind(data, folder, new):
     return paths
 
 
-def read_docx(path):
+def read_docx(path, paragraphs=None):
     w = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
     body, extra = [], []
     with ZipFile(path) as z:
@@ -97,21 +97,82 @@ def read_docx(path):
                     for attr in ("title", "descr"):
                         if item.get(attr):
                             extra.append((f"{filename} 图文{i} {attr}", item.get(attr)))
+            direct = set(root.findall(w+"body/"+w+"p")) if main and paragraphs is not None else set()
             for i, p in enumerate(root.iter(w+"p"), 1):
                 text = "".join(t.text or "" for t in p.iter(w+"t"))
                 label = ("" if main else filename+" ") + f"段{i}"
                 (body if main else extra).append((label, text))
+                if p in direct:
+                    style = p.find(w+"pPr/"+w+"pStyle")
+                    style = compact(style.get(w+"val", "")) if style is not None else ""
+                    if re.match(r"Header|Footer|Caption|TOC|Title|目录|插图|页眉|页脚|题注", style, re.I):
+                        continue
+                    match = re.fullmatch(r"(?:Heading|标题)([1-9])", style, re.I)
+                    level = p.find(w+"pPr/"+w+"outlineLvl")
+                    order = level.get(w+"val") if level is not None else None
+                    rank = int(match[1]) if match else 0
+                    if order and len(order) == 1 and order in "012345678":
+                        rank = int(order)+1
+                    paragraphs.append((label, text, rank))
     return body, extra
 
 
-def extract(path, expected=None):
+def extract(path, expected=None, paragraphs=None):
     suffix = path.suffix.lower()
     if suffix == ".docx":
-        return read_docx(path)
+        return read_docx(path, paragraphs)
     if suffix == ".pdf":
         lines, meta = extract_pdf(path, expected)
         return [(f"页{i}", row) for i, row in enumerate(lines, 1)], [tuple(pair) for pair in meta]
-    return [(f"行{i}", s) for i, s in enumerate(path.read_text(encoding="utf-8-sig").splitlines(), 1)], []
+    body = [(f"行{i}", s) for i, s in enumerate(path.read_text(encoding="utf-8-sig").splitlines(), 1)]
+    if paragraphs is not None and suffix in (".md", ".txt"):
+        paragraphs.extend((loc, s, 0) for loc, s in body if s.count("|") < 2 and "\t" not in s)
+    return body, []
+
+
+def rhythm(key, paragraphs):
+    """同级相邻节的字量与段落形状。仅给编辑定位，不能推断作者或设定篇幅。"""
+    sections = []
+    for loc, text, rank in paragraphs:
+        text = text.strip()
+        if not text:
+            continue
+        mark = re.match(r"^(#{1,6})\s+", text)
+        text = compact(text)
+        if mark:
+            rank = len(mark[1])
+        elif not rank and len(text) < 64 and not re.search(r"[。!?;]", text):
+            mark = re.match(r"^([一二三四五六七八九十百]+、)|(\([一二三四五六七八九十百]+\))|(\d+[.、](?!\d))|(\(\d+\))", text)
+            if mark:
+                rank = mark.lastindex
+        if rank:
+            sections.append((rank, loc, []))
+        elif sections and len(text) >= 20:
+            sections[-1][2].append(len(text))
+
+    # 仅比较真实正文。相同段数且总量、对应段均接近才标记，短标题、简表和孤立条款不参与。
+    window = deque(maxlen=3)
+    hits = 0
+    for rank, loc, counts in sections:
+        if sum(counts) < 120:
+            window.clear()
+            continue
+        if window and rank != window[-1][0]:
+            window.clear()
+        window.append((rank, loc, counts))
+        if len(window) < 3 or len({len(row[2]) for row in window}) != 1:
+            continue
+        totals = [sum(row[2]) for row in window]
+        if min(totals) < .93 * max(totals):
+            continue
+        if any(min(col) < .80 * max(col) for col in zip(*(row[2] for row in window))):
+            continue
+        where = "、".join(f"{row[1]}（{n}字符）" for row, n in zip(window, totals))
+        print(f"编辑提示 {key} {where} 同级三节篇幅接近、均为{len(counts)}个主要段落。"
+              "对照原方案和评分点复读，保留必要详略，不为拉开字数增删。")
+        hits += 1
+        window.clear()
+    return len(sections), hits
 
 
 def similar(passages):
@@ -341,7 +402,10 @@ def screen(data, paths):
         if path.suffix.lower() == ".glb":
             continue
         rec = data["documents"][key] if key in data["documents"] else data["supporting"][key]
-        body, extra = extract(path, rec["sha256"])
+        paragraphs = [] if key in data["documents"] and data["anchors"] else None
+        body, extra = extract(path, rec["sha256"], paragraphs)
+        if paragraphs:
+            rhythm(key, paragraphs)
         lines = texts[key] = [(loc, compact(txt)) for loc, txt in body]
         require(any(txt for _, txt in lines), key+" 无可提取正文，须另核原图")
         private = blind.get(key, [])
@@ -415,12 +479,20 @@ def write(path, data, first):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("init", "seal", "check"))
+    parser.add_argument("action", choices=("init", "seal", "check", "rhythm"))
     parser.add_argument("record", type=Path)
     parser.add_argument("--package")
     parser.add_argument("--revision", type=int)
     args = parser.parse_args(argv)
     path = args.record
+    if args.action == "rhythm":
+        require(path.suffix.lower() in (".docx", ".md", ".txt") and not path.is_symlink(),
+                "请提供可识别标题和段落的 DOCX、MD 或 TXT，不能用分页行数代替章节长度")
+        paragraphs = []
+        extract(path, paragraphs=paragraphs)
+        count, hits = rhythm(path.name, paragraphs)
+        print(f"识别 {count} 个标题，编辑提示 {hits} 组。仅作内部复读线索，标题缺失时请人工核对。")
+        return 0
     require(path.suffix.lower() == ".json" and not path.is_symlink(), "请使用独立的 JSON 清单")
     if args.action == "init":
         data = template(args.package, args.revision if args.revision is not None else 1)

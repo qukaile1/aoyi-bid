@@ -71,7 +71,7 @@ def check_plan(data):
             require(all(filled(r) and r in req for r in ids), f"{where} 存在空或未知需求编号")
             missing.difference_update(ids)
             n = sub.get("pages")
-            require(type(n) is int and n > 0, f"{where} pages 应为正整数")
+            require(type(n) is int and n >= 0, f"{where} pages 应为非负整数，共页项可填 0")
             pages += n
             subs.append((where + " " + sub["name"], sub))
     require(math.isclose(math.fsum(points), total, rel_tol=0, abs_tol=1e-8),

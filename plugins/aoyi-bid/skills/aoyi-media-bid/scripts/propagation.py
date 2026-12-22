@@ -37,6 +37,7 @@ def outline(d):
         "requirement_text",
         "constraints",
         "source_document",
+        "proposal",
     )
 
     def tracked(row):
@@ -146,8 +147,50 @@ def material(keys, source, mirror):
     return sources, passages, missing
 
 
-def build(data, source, mirror, early=False, fragment=False, investment=None):
+def original_paths(proposal, folder):
+    """Only the current package's explicitly registered files. No IMA or external paths."""
+    require(isinstance(proposal, dict) and filled(proposal.get("direction")), "须先取得并通读本版原方案，明确主线")
+    files = proposal.get("files")
+    require(isinstance(files, dict) and files and folder is not None, "须登记原方案文件及摘要")
+    paths = {}
+    for name, sha in files.items():
+        path = inside(Path(folder).resolve(), name)
+        require(digest(path) == sha, "原方案已更换，重读新版并重新核对受影响的派工 " + name)
+        paths[name] = path
+    return paths
+
+
+def expansion(row, req, paths, texts, pos):
+    """Locate a verbatim source passage or a visually verified element, before dispatch."""
+    require(isinstance(row, dict) and filled(row.get("add")), pos + " 缺基于原方案的扩写内容")
+    if "required_by" in row:
+        require(row["required_by"] in req and filled(row.get("gap")) and
+                not any(k in row for k in ("file", "quote", "visual", "fixed")),
+                pos + " 原案未涉及的补充须对应本节采购要求并说明缺口")
+        return row
+    name = row.get("file")
+    require(name in paths and filled(row.get("where")) and filled(row.get("keep")),
+            pos + " 缺原方案文件、位置或应保留的决定")
+    path = paths[name]
+    require(filled(row.get("quote")) != filled(row.get("visual")), pos + " 需原文摘录或已目检的画面细节")
+    if filled(row.get("quote")):
+        require(path.suffix.lower() in (".txt", ".md", ".pdf", ".docx"),
+                pos + " 该格式请核对原始页面后记录 visual")
+        if name not in texts:
+            body, _ = extract(path)
+            texts[name] = compact("".join(s for _, s in body))
+        require(compact(row["quote"]) in texts[name], pos + " 在原方案中找不到该摘录，须回读")
+    fixed = row.get("fixed", [])
+    require(isinstance(fixed, list) and all(filled(t) and compact(t) in
+            compact(row["quote"] if filled(row.get("quote")) else row["visual"]) for t in fixed),
+            pos + " 必须原样保留的名称或参数须有原案依据")
+    return row
+
+
+def build(data, source, mirror, early=False, fragment=False, investment=None, folder=None):
     validate(data, early or fragment)
+    paths = original_paths(data["proposal"], folder) if "proposal" in data else {}
+    texts = {}
     b = data["communication"]
     base = [] if source == "none" else (["CI-06", "CI-07"] if b["mode"] == "execute" else CORE)
     from proposal import footage_scope, assign, GUIDE, sample_choices
@@ -183,6 +226,10 @@ def build(data, source, mirror, early=False, fragment=False, investment=None):
                 mode=s.get("mode", b["mode"]),
             )
             task = tasks[f"{i}.{j}"]
+            if paths and kind != "proof":
+                task["expand"] = expansion(s.get("expand"), req, paths, texts, f"{i}.{j}")
+            elif "expand" in s:
+                require(paths, "缺原方案登记，不能脱离原案扩写")
             restriction = footage_scope(task, list(req.values()))
             if restriction:
                 # 已有素材的许可约束也须反映在小节提示及取材中。
@@ -235,6 +282,11 @@ def build(data, source, mirror, early=False, fragment=False, investment=None):
     result["chain"] = (
         {step: [k for k, t in tasks.items() if step in t["steps"]] for step in "123456"} if base else {}
     )
+    if paths:
+        require(any("file" in t.get("expand", {}) for t in tasks.values())
+                or all(t["task"] == "proof" for t in tasks.values()) or fragment,
+                "本包没有任何技术项对应原方案，先核对主线")
+        result["proposal"] = data["proposal"]
     result["assignments"] = assign(result, data)
     result["sample_choices"] = sample_choices(result)
     from visuals import plan_visuals
@@ -272,6 +324,8 @@ def open_map(p, *, current=None, check_local=False):
         d["seal"] == fingerprint({k: v for k, v in d.items() if k != "seal"}),
         "取材记录已变化，应按当前版本重新取材",
     )
+    if "proposal" in d:
+        original_paths(d["proposal"], Path(p).resolve().parent)
     if check_local and current is None and not (d.get("early") or d.get("fragment")):
         peer = Path(p).resolve().with_name("volume.json")
         if peer.exists() or peer.is_symlink():
@@ -291,6 +345,8 @@ def packet(d, key, delta=False):
     header = ("package", "revision", "early", "fragment", "source")
     report = {k: d[k] for k in header}
     report["map_seal"] = d["seal"]
+    if "proposal" in d:
+        report["direction"] = d["proposal"]["direction"]
     if not delta:
         for k in ("brief", "scenes", "constraints", "effort"):
             if k in d:
@@ -374,6 +430,7 @@ def trace_template(d, keys):
         sections={
             k: dict(
                 heading=d["tasks"][k]["heading"],
+                **({"retain": ""} if "file" in d["tasks"][k].get("expand", {}) else {}),
                 use=[],
                 change="",
                 file="",
@@ -402,6 +459,8 @@ def check(d, trace, folder, man=None, volume=None):
         same(man, d["package"], d["revision"])
     if volume is not None:
         verify_plan(d, volume)
+    if "proposal" in d:
+        original_paths(d["proposal"], folder)
     texts = {}
     seen = set()
     for k, item in items.items():
@@ -462,7 +521,14 @@ def check(d, trace, folder, man=None, volume=None):
                 labels = [os.getenv(name, "").strip() for name in ("AOYI_BID_KB", "AOYI_BID_ZONE", "AOYI_BID_METHOD")]
                 require(not any(compact(t) in alltext for t in labels if len(t) >= 4), key + " 含内部取材目录")
             texts[key] = [compact(s) for _, s in body] if path.suffix.lower() == ".pdf" else bodytext
-        for field in ("quote", "evidence"):
+        compare = task.get("expand", {})
+        fields = ["quote", "evidence"]
+        if "file" in compare:
+            require(filled(item.get("retain")), k + " 缺体现原方案决定的成稿原句")
+            fields.append("retain")
+            for term in compare.get("fixed", []):
+                require(any(compact(term) in compact(item[f]) for f in fields), k + " 未保留本节原案用语或参数 " + term)
+        for field in fields:
             q = compact(item[field])
             require(filled(q) and len(q) >= 6, k + " 摘录过短，无法定位")
             if isinstance(texts[key], list):
@@ -536,6 +602,7 @@ def main():
             args.research,
             args.fragment,
             load(args.investment) if args.investment else None,
+            folder=args.out.resolve().parent,
         )
         write(args.out, d)
         print(
