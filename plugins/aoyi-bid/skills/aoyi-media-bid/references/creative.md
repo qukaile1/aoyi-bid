@@ -57,3 +57,5 @@
 [BBH 的简报建议](https://www.bbh-labs.com/kill-your-ego-or-kill-your-brief-10-rules-to-nailing-a-creative-briefing)启发了问题与答案分离。[WPP 的智能体实践](https://www.wpp.com/en/news/2026/01/wpp-launches-agent-hub-on-wpp-open-providing-clients-with-access-to-advanced-agentic-ai)启发了跨行业类比。[IPA 的评议研究](https://ipa.co.uk/news/betterbriefs-creative-ideas)和[英国政府传播规划指南](https://www.communications.gov.uk/publication/oasis-planning-government-communications/)分别用于核查反馈质量和效果层次。这些都不是招标条款。
 
 内部分开追踪项目是否中标、评委反馈、传播真实效果和交付利润。沉淀一条“什么问题、采用何种理念、哪一处具体修改奏效、下次何时不能套用”的记录。无反馈的维度留未知，单次中标不验证某种方法有效。
+
+创意转入交付时按[采购人研究与作品清单](portfolio.md)逐件确认来源、规格、权利和可打开的实物。

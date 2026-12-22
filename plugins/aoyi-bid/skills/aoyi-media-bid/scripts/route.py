@@ -53,6 +53,7 @@ def main():
         for key in dict.fromkeys(fields):
             name,path,scope=idx[group][key]
             print(f'- {name}　{path}　{scope}')
+    print('采购人研究与实物交付按范围读 references/portfolio.md。')
     if a.spatial:
         print('空间任务读 references/modeling.md。按授权范围使用 references/spatial-art.md 和 references/scene-review.md。')
     if a.mode=='execute':

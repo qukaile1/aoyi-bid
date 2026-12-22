@@ -19,7 +19,7 @@ python3 tools/package.py
 
 - 审查 Git 差异，在稳定后合入 main。插件市场直接读取 main，请控制测试和正式版边界。
 - 将本次提交标为 v主.次.修订 的 Git 标签，在本仓库创建同名的 GitHub 正式 Release。上传 dist 目录的 aoyi-media-bid.zip、quickstart.pdf、SHA256SUMS。标为最新正式发布，保持三个附件名称固定。仅更新分支不会触发独立版更新提醒。
-- 用未登录环境下载附件，复核摘要。运行安装包内的 `python3 -B aoyi-media-bid/scripts/check_update.py --json` 确认返回 current，验证上一公开版能看到 update_available。首次公开版以前的 V3.1 需手动迁移。
+- 用未登录环境下载附件，复核摘要。运行安装包内的 `python3 -B aoyi-media-bid/scripts/check_update.py --json` 确认返回 current，验证上一公开版能看到 update_available。首次公开版以前的 V3.1 需手动迁移。回归 V3.1.0、V3.2.0、V3.3.0 的真实原包，分别验证备份升级与本地改动保护。
 - 发布后如有故障，使用新修订号发布修复或回退后的内容。不要替换已发布标签下的安装包。工作中的项目不要中途切换版本。
 
 ## 分叉仓库

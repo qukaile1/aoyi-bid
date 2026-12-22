@@ -4,6 +4,16 @@
 
 **[下载团队安装包](https://github.com/qukaile1/aoyi-bid/releases/latest/download/aoyi-media-bid.zip)**　·　[一页说明](docs/quickstart.pdf)　·　[安装与升级](docs/install.md)　·　[版本记录](CHANGELOG.md)
 
+## V4.0 可以直接做什么
+
+> $aoyi-media-bid 只用这批线索和附件，按项目和包号分别研判，列最早期限、冲突和缺件。选定范围后按最高档写，实际出样，做六岗评审和数量、成本、报价交叉检查，保留续写位置。
+
+- [分包工作区](plugins/aoyi-bid/skills/aoyi-media-bid/references/workbench.md)支持本地线索表、分包并行、文件变化提示、返修与联合检查。
+- [采购人研究与作品](plugins/aoyi-bid/skills/aoyi-media-bid/references/portfolio.md)把事实、推断、创意与实物关联。新增农业与教育场景。
+- [长篇一致性](plugins/aoyi-bid/skills/aoyi-media-bid/references/manuscript.md)检查复用风险和共享数字。[商务](plugins/aoyi-bid/skills/aoyi-media-bid/references/commercial.md)核本包证明、案例、成本与报价。
+- [六岗模拟评审](plugins/aoyi-bid/skills/aoyi-media-bid/references/panel.md)保留依据、分歧和返工意见。[真实结果复盘](plugins/aoyi-bid/skills/aoyi-media-bid/references/outcomes.md)另记来源与未知数据。
+- [升级计划与验收范围](docs/v4-plan.md)说明从线索到复盘的分工和验证边界。工具不会自动登录 LeadFlow 或 IMA，不代替独立审稿、审批或递交。
+
 ## 三步开始
 
 1. 下载上方的安装包并解压。公开下载无需 GitHub 账号。打开 Codex，选择解压后包含 `aoyi-media-bid` 的文件夹。

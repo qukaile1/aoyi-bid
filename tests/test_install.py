@@ -15,6 +15,23 @@ NAME = 'aoyi-media-bid'
 SRC = Path(__file__).resolve().parents[1] / 'plugins' / 'aoyi-bid' / 'skills' / NAME
 SCRIPT = 'scripts/setup_skill.py'
 MANIFEST = 'scripts/files.json'
+V4_FILES = {
+    'scripts/workbench.py',
+    'scripts/portfolio.py',
+    'scripts/manuscript.py',
+    'scripts/commercial.py',
+    'scripts/panel.py',
+    'scripts/outcomes.py',
+    'references/workbench.md',
+    'references/portfolio.md',
+    'references/manuscript.md',
+    'references/commercial.md',
+    'references/panel.md',
+    'references/outcomes.md',
+    'references/context/agriculture.md',
+    'references/context/education.md',
+}
+
 SCENE_FILES = ('scripts/render_views.mjs', 'scripts/review_scene.py',
                'references/scene-review.md', 'references/spatial-art.md')
 
@@ -50,6 +67,11 @@ class TestInstall(unittest.TestCase):
         path = self.dest / MANIFEST
         index = json.loads(path.read_text(encoding='utf-8'))
         index['version'] = version
+        if version.startswith('3.'):
+            for rel in V4_FILES:
+                (self.dest / rel).unlink()
+                del index['sha256'][rel]
+
         if version.startswith(('3.1.', '3.2.')):
             removed = list(SCENE_FILES)
             if version.startswith('3.1.'):
@@ -85,6 +107,26 @@ class TestInstall(unittest.TestCase):
         self.assertEqual(len(backups), 1)
         self.assertEqual(tree(backups[0]), original)
         self.assertEqual(tree(self.dest), tree(self.src))
+
+    def test_upgrade_from_330_retains_old_and_installs_v4(self):
+        self.old('3.3.0')
+        old = tree(self.dest)
+        self.assertTrue(set(SCENE_FILES).issubset(old))
+        self.assertTrue(V4_FILES.isdisjoint(old))
+        self.cli('--upgrade')
+        [backup] = (self.home / 'skill-backups').glob('*/' + NAME)
+        self.assertEqual(tree(backup), old)
+        self.assertTrue(V4_FILES.issubset(tree(self.dest)))
+
+    def test_v4_core_required(self):
+        p = self.src / MANIFEST
+        original = p.read_bytes()
+        for name in sorted(V4_FILES):
+            data = json.loads(original)
+            del data['sha256'][name]
+            p.write_bytes(json.dumps(data).encode())
+            self.assertIn('文件清单不完整', self.cli('--install', fail=True))
+        self.assertFalse(self.dest.exists())
 
     def test_upgrade_from_320_without_scene_tools(self):
         self.old('3.2.0')

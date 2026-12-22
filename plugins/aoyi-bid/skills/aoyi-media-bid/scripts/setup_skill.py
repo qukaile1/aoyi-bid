@@ -10,7 +10,7 @@ import shutil
 import sys
 import tempfile
 
-VERSION = '3.3.0'
+VERSION = '4.0.0'
 NAME = 'aoyi-media-bid'
 SOURCE = Path(__file__).resolve().parents[1]
 MANIFEST = 'scripts/files.json'
@@ -22,6 +22,23 @@ REQUIRED = {'SKILL.md', 'agents/openai.yaml', 'references/select.md',
             'scripts/check_glb.py', 'scripts/review_bid.py', 'scripts/official_word.py',
             'scripts/check_layout.py'}
 RENDERER = 'scripts/render_views.mjs'
+V4_FILES = {
+    'scripts/workbench.py',
+    'scripts/portfolio.py',
+    'scripts/manuscript.py',
+    'scripts/commercial.py',
+    'scripts/panel.py',
+    'scripts/outcomes.py',
+    'references/workbench.md',
+    'references/portfolio.md',
+    'references/manuscript.md',
+    'references/commercial.md',
+    'references/panel.md',
+    'references/outcomes.md',
+    'references/context/agriculture.md',
+    'references/context/education.md',
+}
+
 SCENE_FILES = {RENDERER, 'scripts/review_scene.py', 'references/scene-review.md',
                'references/spatial-art.md'}
 
@@ -61,6 +78,8 @@ def manifest(folder, current=True):
     required = REQUIRED | ({'scripts/check_update.py'} if number >= (3, 2, 0) else set())
     if number >= (3, 3, 0):
         required.update(SCENE_FILES)
+    if number >= (4, 0, 0):
+        required.update(V4_FILES)
     if not isinstance(files, dict) or not required.issubset(files):
         raise ValueError('文件清单不完整')
     if len({name.lower() for name in files}) != len(files):

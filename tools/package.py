@@ -12,6 +12,23 @@ SKILL = PLUGIN/"skills/aoyi-media-bid"
 DIST = ROOT/"dist"
 FILES = SKILL/"scripts/files.json"
 RENDERER = "scripts/render_views.mjs"
+V4_FILES = {
+    'scripts/workbench.py',
+    'scripts/portfolio.py',
+    'scripts/manuscript.py',
+    'scripts/commercial.py',
+    'scripts/panel.py',
+    'scripts/outcomes.py',
+    'references/workbench.md',
+    'references/portfolio.md',
+    'references/manuscript.md',
+    'references/commercial.md',
+    'references/panel.md',
+    'references/outcomes.md',
+    'references/context/agriculture.md',
+    'references/context/education.md',
+}
+
 SCENE_FILES = {RENDERER, "scripts/review_scene.py", "references/scene-review.md",
                "references/spatial-art.md"}
 
@@ -41,6 +58,9 @@ def main():
         if b"\r" in buf or b"/Users/" in buf or b"file://" in buf:
             raise SystemExit("Line endings or local paths in "+key)
         content[key]=buf
+    if tuple(map(int,version.split('.'))) >= (4,0,0) and not V4_FILES.issubset(content):
+        raise SystemExit('Missing v4 files: ' + ', '.join(sorted(V4_FILES.difference(content))))
+
     if spatial and not SCENE_FILES.issubset(content):
         raise SystemExit("Missing scene files: " + ", ".join(sorted(SCENE_FILES.difference(content))))
     if ('version: "'+version+'"') not in content["SKILL.md"].decode():

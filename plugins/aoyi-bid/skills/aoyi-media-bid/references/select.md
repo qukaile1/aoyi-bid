@@ -25,6 +25,8 @@
 | tourism | 规划出行、理解地域文化、体验文博或非遗 | [文旅](context/tourism.md) |
 | public | 理解政策、服务办理、公益参与、主题宣讲 | [公共传播](context/public.md) |
 | business | 信任企业、比较产品、招商考察、渠道合作 | [企业与招商](context/business.md) |
+| agriculture | 识别农产品、选择产地品牌、产销对接、农技服务 | [农业与产销](context/agriculture.md) |
+| education | 课程理解、招生决策、校园形象、培训交付 | [教育与校园](context/education.md) |
 
 不符合的场景可不选。文旅厅的内部会务不因采购方名称自动选文旅。只在同包确有不同受众时追加。另有专业审核要求，标明原文与相应审定岗位。
 
