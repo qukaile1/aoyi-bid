@@ -20,6 +20,7 @@ class Original(unittest.TestCase):
         self.infile = self.base / "方案.md"
         self.infile.write_text("周末两场，凭预约码入场。", encoding="utf-8")
         data = self.data = fragment()
+        data["proposal_start"] = dict(mode="reuse", reply="按这份原方案深化")
         data["proposal"] = {"direction":"读者可选择周末两场活动", "files":{self.infile.name:p.digest(self.infile)}}
         self.sub = data["chapters"][0]["subs"][1]
         data["chapters"][0]["subs"] = [self.sub]

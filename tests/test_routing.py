@@ -13,7 +13,7 @@ import propagation as p
 
 def fragment():
     return dict(
-        package="sample", revision=1,
+        package="sample", revision=1, proposal_start=dict(mode="fresh", reply="从头策划"),
         communication=dict(mode="sample", delivery="other", scene=[], blind=True, ningxia=False,
                            audience="参观者", goal="找到场次", barrier="入口不清", measure="测试完成率"),
         requirement_text={"A": "短片重点镜头连贯", "B": "报名页满额可改选", "C": "审核退回路径清晰"},

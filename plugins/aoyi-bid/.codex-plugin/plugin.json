@@ -1,7 +1,7 @@
 {
   "name": "aoyi-bid",
-  "version": "5.1.1",
-  "description": "按原方案与评分要求编写技术标和商务标，按任务选择表格、流程图，复核公文正文与真实页眉页脚。",
+  "version": "5.1.2",
+  "description": "先确认沿用已有方案或从头策划，再按评分编制技术标和商务标，复核图表、交付及公文版式。",
   "skills": "./skills/",
   "interface": {
     "displayName": "奥意传媒标书助手",

@@ -37,6 +37,7 @@ def outline(d):
         "requirement_text",
         "constraints",
         "source_document",
+        "proposal_start",
         "proposal",
     )
 
@@ -187,7 +188,36 @@ def expansion(row, req, paths, texts, pos):
     return row
 
 
+START_QUESTION = "这个项目之前有可沿用的方案吗？是基于原方案深化，还是从头策划？"
+
+
+def starting_point(data):
+    """An explicit decision is independent of attachments and permission to read a library."""
+    choice = data.get("proposal_start")
+    require(isinstance(choice, dict) and choice.get("mode") in ("reuse", "fresh")
+            and filled(choice.get("reply")), START_QUESTION)
+    mode = choice["mode"]
+    reply = compact(choice["reply"]).strip("。.!！").lower()
+    require(reply not in ("", "好", "好的", "是", "有", "有的", "有旧稿", "有方案", "有原方案",
+                          "继续", "可以", "随便", "默认", "待定", "尚未决定", "不确定", "ab", "a或b")
+            and not reply.endswith("?")
+            and not re.search(r"(?:沿用|深化|扩写|重做|重新开始|从头策划).{0,12}(?:还是|或者).{0,12}(?:沿用|深化|扩写|重做|重新开始|从头策划)", reply),
+            START_QUESTION)
+    known = {"a": "reuse", "选a": "reuse", "按原方案扩写": "reuse", "基于原方案深化": "reuse", "沿用已有方案深化": "reuse",
+             "b": "fresh", "选b": "fresh", "从头策划": "fresh", "重新开始": "fresh", "没有方案": "fresh"}
+    require(known.get(reply, mode) == mode, "起点与答复不符。"+START_QUESTION)
+    if mode == "reuse":
+        require(isinstance(data.get("proposal"), dict) and data["proposal"].get("files"),
+                "已选择沿用，请补充或指定本包原方案，无须重选起点")
+    else:
+        require("proposal" not in data and not any(
+            "expand" in sub for ch in data.get("chapters", []) for sub in ch.get("subs", [])
+        ), "已选择从头策划，请在新版清单移除旧方案和扩写指令，保留旧稿")
+    return mode
+
+
 def build(data, source, mirror, early=False, fragment=False, investment=None, folder=None):
+    start = starting_point(data)
     validate(data, early or fragment)
     paths = original_paths(data["proposal"], folder) if "proposal" in data else {}
     texts = {}
@@ -265,6 +295,7 @@ def build(data, source, mirror, early=False, fragment=False, investment=None, fo
         early=early,
         fragment=fragment,
         format=51,
+        start_mode=start,
         outline=fingerprint(scope),
         section_basis=section_stamps(scope),
         source=source,
@@ -345,6 +376,8 @@ def packet(d, key, delta=False):
     header = ("package", "revision", "early", "fragment", "source")
     report = {k: d[k] for k in header}
     report["map_seal"] = d["seal"]
+    if "start_mode" in d:
+        report["start_mode"] = d["start_mode"]
     if "proposal" in d:
         report["direction"] = d["proposal"]["direction"]
     if not delta:
