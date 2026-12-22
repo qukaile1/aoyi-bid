@@ -42,6 +42,7 @@ def main():
     p.add_argument('--mode',choices=['strategy','sample','execute','unknown'], required=True)
     p.add_argument('--problem', choices=idx['ideas'],default='unknown')
     p.add_argument('--support', choices=[k for k in idx['ideas'] if k!='unknown'])
+    p.add_argument('--spatial', action='store_true', help='包含空间设计或展陈复核')
     a = p.parse_args()
     if a.support and (a.problem=='unknown' or a.problem==a.support):
         p.error('辅助方法需对应另一项有依据的障碍，请先确定主问题。')
@@ -52,6 +53,8 @@ def main():
         for key in dict.fromkeys(fields):
             name,path,scope=idx[group][key]
             print(f'- {name}　{path}　{scope}')
+    if a.spatial:
+        print('空间任务读 references/modeling.md。按授权范围使用 references/spatial-art.md 和 references/scene-review.md。')
     if a.mode=='execute':
         print('照单执行，免比稿。核交付、供给、样品、工艺与成本。发现创意必交项则另拆任务。')
         return

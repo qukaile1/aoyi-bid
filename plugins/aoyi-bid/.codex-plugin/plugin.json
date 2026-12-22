@@ -1,7 +1,7 @@
 {
   "name": "aoyi-bid",
-  "version": "3.2.0",
-  "description": "奥意传媒标书助手，启动编标前检查公开版本，按评分办法逐项编写和核验。",
+  "version": "3.3.0",
+  "description": "奥意传媒标书助手，启动编标前检查公开版本，按评分办法逐项编写，按需做空间设计、多视角渲染与审图。",
   "skills": "./skills/",
   "interface": {
     "displayName": "奥意传媒标书助手",

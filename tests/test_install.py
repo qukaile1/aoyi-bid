@@ -15,6 +15,8 @@ NAME = 'aoyi-media-bid'
 SRC = Path(__file__).resolve().parents[1] / 'plugins' / 'aoyi-bid' / 'skills' / NAME
 SCRIPT = 'scripts/setup_skill.py'
 MANIFEST = 'scripts/files.json'
+SCENE_FILES = ('scripts/render_views.mjs', 'scripts/review_scene.py',
+               'references/scene-review.md', 'references/spatial-art.md')
 
 
 def tree(root):
@@ -48,6 +50,13 @@ class TestInstall(unittest.TestCase):
         path = self.dest / MANIFEST
         index = json.loads(path.read_text(encoding='utf-8'))
         index['version'] = version
+        if version.startswith(('3.1.', '3.2.')):
+            removed = list(SCENE_FILES)
+            if version.startswith('3.1.'):
+                removed.append('scripts/check_update.py')
+            for rel in removed:
+                (self.dest / rel).unlink()
+                del index['sha256'][rel]
         for rel in ('SKILL.md', SCRIPT):
             p = self.dest / rel
             p.write_bytes(p.read_bytes().replace(self.version.encode(), version.encode()))
@@ -76,6 +85,51 @@ class TestInstall(unittest.TestCase):
         self.assertEqual(len(backups), 1)
         self.assertEqual(tree(backups[0]), original)
         self.assertEqual(tree(self.dest), tree(self.src))
+
+    def test_upgrade_from_320_without_scene_tools(self):
+        self.old('3.2.0')
+        original = tree(self.dest)
+        self.assertIn('scripts/check_update.py', original)
+        self.assertTrue(set(SCENE_FILES).isdisjoint(original))
+        self.cli('--upgrade')
+        [backup] = (self.home / 'skill-backups').glob('*/' + NAME)
+        self.assertEqual(tree(backup), original)
+        self.assertEqual(tree(self.dest), tree(self.src))
+        self.assertTrue(set(SCENE_FILES).issubset(tree(self.dest)))
+
+    def test_missing_or_modified_scene_files_preserve_previous_install(self):
+        self.old('3.2.0')
+        old = tree(self.dest)
+        path = self.src / MANIFEST
+        data = path.read_bytes()
+        for name in SCENE_FILES:
+            with self.subTest(name=name):
+                target = self.src / name
+                original = target.read_bytes()
+                target.write_bytes(original + b' ')
+                self.assertIn('文件版本不符', self.cli('--upgrade', fail=True))
+                target.unlink()
+                self.assertIn('文件缺失', self.cli('--upgrade', fail=True))
+                index = json.loads(data)
+                del index['sha256'][name]
+                path.write_bytes(json.dumps(index).encode())
+                self.assertIn('文件清单不完整', self.cli('--upgrade', fail=True))
+                path.write_bytes(data)
+                target.write_bytes(original)
+        self.assertEqual(tree(self.dest), old)
+        self.assertFalse((self.home / 'skill-backups').exists())
+
+    def test_only_one_javascript_entry(self):
+        path = self.src / MANIFEST
+        data = path.read_bytes()
+        for name in ('scripts/another.mjs', 'references/render_views.mjs', 'scripts/render_views.js'):
+            with self.subTest(name=name):
+                (self.src / name).write_bytes(b'')
+                index = json.loads(data)
+                index['sha256'][name] = hashlib.sha256(b'').hexdigest()
+                path.write_bytes(json.dumps(index).encode())
+                self.assertIn('无法识别的文件名', self.cli('--install', fail=True))
+        self.assertFalse(self.dest.exists())
 
     def test_prevent_downgrade_and_unknown_legacy(self):
         for version in ('9.0.0', '2.0.0', '3.1.0', '3.1-dev'):

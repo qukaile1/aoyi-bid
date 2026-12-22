@@ -10,7 +10,7 @@ import shutil
 import sys
 import tempfile
 
-VERSION = '3.2.0'
+VERSION = '3.3.0'
 NAME = 'aoyi-media-bid'
 SOURCE = Path(__file__).resolve().parents[1]
 MANIFEST = 'scripts/files.json'
@@ -21,6 +21,9 @@ REQUIRED = {'SKILL.md', 'agents/openai.yaml', 'references/select.md',
             'references/official.md', 'scripts/route.py', 'scripts/setup_skill.py',
             'scripts/check_glb.py', 'scripts/review_bid.py', 'scripts/official_word.py',
             'scripts/check_layout.py'}
+RENDERER = 'scripts/render_views.mjs'
+SCENE_FILES = {RENDERER, 'scripts/review_scene.py', 'references/scene-review.md',
+               'references/spatial-art.md'}
 
 
 def version_number(value):
@@ -56,12 +59,15 @@ def manifest(folder, current=True):
             raise ValueError('旧版清单与已知 V3.1.0 发行版不符')
     files = data['sha256']
     required = REQUIRED | ({'scripts/check_update.py'} if number >= (3, 2, 0) else set())
+    if number >= (3, 3, 0):
+        required.update(SCENE_FILES)
     if not isinstance(files, dict) or not required.issubset(files):
         raise ValueError('文件清单不完整')
     if len({name.lower() for name in files}) != len(files):
         raise ValueError('清单有重名文件')
     for name, value in files.items():
-        if not re.fullmatch(r'[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*\.(?:md|yaml|py)', name):
+        if not (number >= (3, 3, 0) and name == RENDERER) and not re.fullmatch(
+                r'[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*\.(?:md|yaml|py)', name):
             raise ValueError('无法识别的文件名')
         if not isinstance(value, str) or not re.fullmatch('[a-f0-9]{64}', value):
             raise ValueError('校验信息不全')

@@ -11,6 +11,9 @@ PLUGIN = ROOT/"plugins/aoyi-bid"
 SKILL = PLUGIN/"skills/aoyi-media-bid"
 DIST = ROOT/"dist"
 FILES = SKILL/"scripts/files.json"
+RENDERER = "scripts/render_views.mjs"
+SCENE_FILES = {RENDERER, "scripts/review_scene.py", "references/scene-review.md",
+               "references/spatial-art.md"}
 
 def digest(data):
     return hashlib.sha256(data).hexdigest()
@@ -23,6 +26,7 @@ def main():
     version=json.loads((PLUGIN/".codex-plugin/plugin.json").read_text(encoding="utf-8"))["version"]
     if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+",version):
         raise SystemExit("Invalid release number")
+    spatial = tuple(map(int, version.split("."))) >= (3, 3, 0)
     content={}
     for p in sorted(SKILL.rglob("*")):
         if p.is_symlink():
@@ -30,12 +34,15 @@ def main():
         if not p.is_file() or p==FILES or "__pycache__" in p.parts:
             continue
         key=p.relative_to(SKILL).as_posix()
-        if not re.fullmatch(r"(SKILL\.md|LICENSE\.md|agents/openai\.yaml|references/(?:[a-z-]+/)?[a-z0-9-]+\.md|scripts/[a-z_]+\.py)",key):
+        if not (spatial and key == RENDERER) and not re.fullmatch(
+                r"(SKILL\.md|LICENSE\.md|agents/openai\.yaml|references/(?:[a-z-]+/)?[a-z0-9-]+\.md|scripts/[a-z_]+\.py)",key):
             raise SystemExit("Unexpected path "+key)
         buf=p.read_bytes()
         if b"\r" in buf or b"/Users/" in buf or b"file://" in buf:
             raise SystemExit("Line endings or local paths in "+key)
         content[key]=buf
+    if spatial and not SCENE_FILES.issubset(content):
+        raise SystemExit("Missing scene files: " + ", ".join(sorted(SCENE_FILES.difference(content))))
     if ('version: "'+version+'"') not in content["SKILL.md"].decode():
         raise SystemExit("Metadata out of sync")
     if content["LICENSE.md"]!=(ROOT/"LICENSE").read_bytes():
