@@ -2,6 +2,8 @@
 
 import re
 
+from visuals import IMAGEN
+
 SURFACE = re.compile(
     r"(?<![A-Za-z0-9])H[ -]?5(?![A-Za-z0-9])|小程序|交互(?:式)?(?:页面|界面|网页|原型|屏|大屏)|"
     r"互动(?:网页|页面|应用|界面|屏)|触(?:摸|控)屏|移动端页面|网页设计|交互设计|网页原型|交互体验设计|用户操作流程|手机端界面|微站|落地页|"
@@ -111,8 +113,8 @@ def route_interfaces(data, tasks, source):
         if fixed:
             item["action"] = "核对现有页面、跳转和交付凭据，沿用指定界面。"
         else:
-            item["action"] = (
-                "从入口走到结果，含操作反馈、失败恢复与验收。获准后直接调用内置 image_gen 生成同版关键屏，服从本包禁用和原件限制，核中文和纸面可读性。"
+            item["action"] = IMAGEN + (
+                "按原件与禁用限制处理同版关键屏，核入口、操作反馈、结果、失败恢复与纸面可读性。"
             )
             if source != "none":
                 for key in ("VA-04", "ME-04"):

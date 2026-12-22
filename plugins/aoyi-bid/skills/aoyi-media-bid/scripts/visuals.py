@@ -6,16 +6,20 @@ from collections import Counter
 from workbench import inside, digest, require
 
 GUIDE = "references/visuals.md"
+IMAGEN = (
+    "重点创意、飞机稿、样机、关键帧与视觉 Demo 用 Google Imagen，先核接入和授权。"
+    "不可用时仅暂停相关画面，给出备选方案等人确认。禁用 SVG 拼画或转存替代，不得将内置 image_gen 冒称 Imagen。"
+)
 # 单项可以同时需要一幅画、一张图和一个可以运行的成果。
 ROUTES = {
-    "art": ("imagegen", "直接调用内置 image_gen 生成原创底图和各载体实样，实看后另排准确文字。"),
+    "art": ("imagegen", IMAGEN + "获准后生成原创底图与载体样机，另排准确文字。"),
     "board": (
         "imagegen",
-        "直接调用 image_gen 分镜出图。同一角色和场景沿用参考帧，按镜序核动作、光向和声画时码。",
+        IMAGEN + "逐镜出图，同一角色和场景沿用参考帧，按镜序核动作、光向和声画时码。",
     ),
     "demo": (
         "imagegen",
-        "直接调用 image_gen 生成视觉 Demo 的代表画面和关键状态。核界面文案、操作反馈和恢复。",
+        IMAGEN + "核代表画面和关键状态，实看界面文案、操作反馈与恢复。",
     ),
     "flow": ("svg", "编写可编辑 SVG。走完正常、退回、异常与恢复路径，核决策条件和箭头。"),
     "architecture": ("svg", "编写可编辑 SVG。核组织、系统或信号边界，注明连接方向和对象，分清主备。"),
@@ -23,40 +27,75 @@ ROUTES = {
     "prototype": ("prototype", "交付可点击原型或可运行页面，走通关键路径和失败恢复，记录测试和版本。"),
     "clip": ("video", "按规定制作可播放文件，验时长、画幅、声音、字幕与播放，不用静帧代交。"),
     "model": ("3d", "按同一模型出视图，核尺寸和机位。需要创意贴图时另制底图。"),
+    "schedule": (
+        "native",
+        "按原件选择原生可编辑排期。跨阶段用 Roadmap，依赖工期用甘特图，发布用内容日历，"
+        "关键换场按分钟复算。核责任岗、交接和查验凭据，标明待确认条件。",
+    ),
     "data": ("native", "从核准数据生成原生可编辑图表，核单位、基期、分母及数值。"),
     "original": ("source", "使用经授权的真实材料，核来源、有效性和原件页位。不得合成事实证明。"),
 }
 DIAGRAMS = {"流程图", "架构图", "关系图"}
+CREATIVE = {"主视觉", "海报", "品牌", "包装", "文创", "分镜", "交互界面", "影片", "视觉样稿"}
 RASTER = {".png", ".jpg", ".jpeg", ".webp"}
 FORBID = r"(?:不得|禁用|禁止|不允许|不可|不采用|不能)(?:使用|采用|由|通过|用|采用生成式)?(?:生成式)?(?:AI|人工智能|AIGC|机器生成|生成式工具)|(?:禁止|不得)生成(?:图片|图像)"
-NOART = r"(?:只|仅)(?:需|交|提供|提交|制作|要求|用)?(?:文字|脚本|分镜文字|文案|文字脚本|书面说明)|纯文字|(?:无需|不需要|禁止|不含|不要求)(?:另行|额外)?(?:出图|绘图|画面|配图|图片)"
-OFF = r"(?:无需|不需(?:要)?|不做|不含|不涉及|不要求|不提供|免交|不提交|禁止)(?:制作|设计|提供|提交|绘制|另附|出具|生成|另外|单独|新增|开发|任何|可点击|可运行|可播放|交付|使用|原创|实际|完整|视频|动态|静态|交互式|文字|画面|的){0,4}"
+NOART = r"(?:只|仅)(?:需|限|要求)?(?:交|提供|提交|制作|用)?(?:文字|脚本|分镜文字|文案|文字脚本|书面说明)|纯文字|(?:无须|无需|不需|不需要|禁止|不得|不含|不要求)(?:另行|额外)?(?:出图|绘图|画面|配图|图片)"
+OFF = r"(?:无须|无需|不用|不要|不得|不需(?:要)?|不做|不含|不涉及|不要求|不提供|免交|不提交|禁止)(?:做|制作|设计|提供|提交|绘制|另交|另附|出具|生成|另外|单独|新增|开发|任何|可点击|可运行|可播放|交付|使用|原创|实际|完整|视频|动态|静态|交互式|文字|画面|的){0,4}"
 
 
-def pick(task, text, blocked):
+# 图名或明确的排期任务才派工。按已有档期投放、核对排期等不另制图。
+SCHEDULE = re.compile(
+    r"(?<!技术)(?<!传播)roadmap(?![A-Za-z])|(?:项目|活动|进度|实施|履约|阶段)路线图|甘特[图表]|gantt(?:chart)?|"
+    r"(?:投放|内容|运营|发布)日历|传播节奏图|排期(?:[表图]|泳道图)|进度(?:计划)?[图表]|里程碑(?:计划)?[图表]|"
+    r"分钟级(?:时间轴|台本|换场|转场|切换|流程|排期)|(?:换场|转场|切换).{0,6}(?:时间轴|到分钟|分钟级)|"
+    r"(?:编制|提交|制定|提供|安排|绘制|列出|编排|给出|制作|做).{0,10}(?:排期|进度计划|进度安排)(?!说明)|"
+    r"^(?:项目|活动|总体|整体|媒体|媒介|投放|制作|发布|拍摄|传播|内容|履约|实施|执行|工作|计划){0,4}(?:排期|进度计划|进度安排)$",
+    re.I,
+)
+SKIP_SCHEDULE = re.compile(
+    r"无须|无需|不需|不用|不要|不得|免交|不做|不含|不涉及|不要求|不提供|不提交|禁止|不另|不必|不设|"
+    r"沿用|依照|按(?:照)?(?:已定|核准|既有|原有|指定|采购人|甲方|原)?的?(?:排期|进度)|"
+    r"核对|核实|复核|校对|以.+为准|由(?:采购人|甲方)(?:负责|提供|给定|确定)|截图|原件|扫描件"
+)
+NO_CHART = re.compile(
+    r"(?:仅|只)(?:限|需|要求)?(?:交|提交|提供|用)?(?:文字|书面说明)|纯文字|"
+    r"(?:无需|无须|不得|不含|不要求|禁止|不要|不需要)(?:额外|另行|任何|提交|包括|提供|绘制|制作){0,3}"
+    r"(?:出图|绘图|图表|图示|任何图)"
+)
+
+
+def pick(task, text, blocked, no_chart=False):
     """只主动判断本节实际承担的图种。共享要求和大章评分不替小节加作品。"""
     if task["task"] == "proof":
         return ["original"]
-    text = re.sub(r"\s+", "", text)
-    bits = [s for s in re.split(r"[。；;，,、\n]|但需|另需", text) if s]
+    text = re.sub(r"\s+", "", text.replace("\n", "；"))
+    bits = [s for s in re.split(r"[。；;，,、]|但(?:仍需|需|须|要|请)?|另需|以及", text) if s]
 
     def has(p):
         return any(re.search(p, s, re.I) and not re.search(OFF + "(?:" + p + ")", s, re.I) for s in bits)
 
     result = []
-    if has(
+    text_only = re.search(NOART, text)
+    scheduled = [s for s in bits if SCHEDULE.search(s) and not SKIP_SCHEDULE.search(s)]
+    no_chart = no_chart or NO_CHART.search(text)
+    if scheduled:
+        if not no_chart:
+            result.append("schedule")
+        # “宣传片拍摄排期表”只给排期任务。并列要求的作品仍分别派工。
+        bits = [s for s in bits if s not in scheduled or re.search("与|和|及|并|同时|另", s)]
+    if not no_chart and has(
         "流程图|流程架构|审核流程|业务流程|操作流程|服务流程|工作流程|处置流程|应急预案|异常处理路径|交接流程|泳道图|流程示意|状态图|检查步骤|服务过程控制|受众路径图|用户旅程图"
     ):
         result.append("flow")
-    if has(
+    if not no_chart and has(
         "架构图|组织架构|系统架构|技术架构|组织结构图|数据流图|拓扑图|信号路径|信号链路|播控系统|指挥层级|组网图|系统分层"
     ):
         result.append("architecture")
-    if has(
-        "关系图|技术路线图|传播路线图|逻辑结构图|层级图|影响力图谱|关系网络图|传播路径图|矩阵关系|逻辑图|思维导图|示意性动线"
+    if not no_chart and has(
+        "关系图|技术路线图|技术roadmap|传播路线图|传播roadmap|逻辑结构图|层级图|影响力图谱|关系网络图|传播路径图|矩阵关系|逻辑图|思维导图|示意性动线"
     ):
         result.append("map")
-    if has("柱状图|折线图|饼图|趋势图|数据图表|统计图|原生图表"):
+    if not no_chart and has("柱状图|折线图|饼图|趋势图|数据图表|统计图|原生图表"):
         result.append("data")
     if has(
         "真实(?:交付|项目|案例|后台|运行|系统|平台)?截图|实机截图|真实照片|历史照片|过往作品|实拍原片|原件扫描|授权书原件|现有系统演示|既有系统演示|上线截图"
@@ -73,7 +112,6 @@ def pick(task, text, blocked):
     existing = has(
         "仅(?:需|用|提供|提交|展示)?(?:实机|实拍|现有|已有|真实)|沿用(?:原稿|定稿|现有)|现有系统演示|既有系统演示|只用原图|仅展示原图|已有成片|采购人提供的成片"
     )
-    text_only = re.search(NOART, text)
     if (
         not fixed
         and not existing
@@ -89,14 +127,17 @@ def pick(task, text, blocked):
     if (
         not text_only
         and not existing
-        and ("space" in jobs or has("三维建模|空间建模|模型视图|多视角效果图|场地平面布置图"))
+        and (
+            ("space" in jobs and "schedule" not in result)
+            or has("三维建模|空间建模|模型视图|多视角效果图|场地平面布置图")
+        )
     ):
         result.append("model")
     if blocked or text_only or existing:
         return result
     # 涉及创意图时需实际生图。逻辑图、原件和空间视图走各自的制作方式。
     if has(
-        "主视觉|创意图|创意画面|概念效果图|美术效果图|创意效果图|创意绘画|手绘插图|海报|宣传画|插画|插图|宣传配图|原创配图|画面设计|视觉样稿|氛围图|概念画|文创设计|文创包装|包装设计|包装效果图|产品效果图|文创效果图|IP形象|品牌形象|宣传折页|形象海报|背景纹理|原创贴图|创意配图|长图设计|电商详情页|图文封面|平面广告|邀请函设计|形象设计|场景概念图|视觉设计稿|创意绘制|手绘风格"
+        "主视觉|飞机稿|(?:重点|创意|视觉|场景|包装|投放|产品|实景|海报|车内屏|大屏|户外|车厢)样机|创意图|创意画面|概念效果图|美术效果图|创意效果图|创意绘画|手绘插图|海报|宣传画|插画|插图|宣传配图|原创配图|画面设计|视觉样稿|氛围图|概念画|文创设计|文创包装|包装设计|包装效果图|产品效果图|文创效果图|IP形象|品牌形象|宣传折页|形象海报|背景纹理|原创贴图|创意配图|长图设计|电商详情页|图文封面|平面广告|邀请函设计|形象设计|场景概念图|视觉设计稿|创意绘制|手绘风格"
     ) or (
         not result
         and has(
@@ -130,7 +171,10 @@ def pick(task, text, blocked):
 
 def plan_visuals(plan, data):
     counts = Counter(k for t in plan["tasks"].values() for k in t["req"])
-    global_stop = re.search(FORBID, str(plan.get("constraints", [])).replace(" ", ""), re.I)
+    limits = re.sub(r"\s+", "", str(plan.get("constraints", [])))
+    global_stop = re.search(FORBID, limits, re.I)
+    global_text_only = re.search(NOART, limits)
+    global_chart_limit = NO_CHART.search(limits)
     summary = {}
     for pos, t in plan["tasks"].items():
         i, j = [int(v) - 1 for v in pos.split(".")]
@@ -148,12 +192,15 @@ def plan_visuals(plan, data):
             ),
             re.I,
         )
-        if blocked:
+        if blocked or global_text_only:
             for it in t.get("interfaces", {}).values():
                 if it["scope"] == "design":
                     it["action"] = "按原件设计并验证关键状态，仅用获准的非生成式制作方法。"
             t["visual_limit"] = "停用生成式出图，按原件改用获准设计稿、实拍或人工绘制。"
-        choices = pick(t, text, blocked)
+            if global_text_only:
+                t["visual_limit"] = "本包有文字或出图限制，按原件核定允许的交付形式。"
+        no_chart = global_chart_limit or NO_CHART.search(re.sub(r"\s+", "", text))
+        choices = pick(t, text, blocked or global_text_only, no_chart)
         if "visuals" in sub:
             override = sub["visuals"]
             require(
@@ -167,7 +214,10 @@ def plan_visuals(plan, data):
             require(mandatory <= set(override), "不可省略实物、原型、模型或凭证 " + pos)
             if t["task"] == "proof":
                 require(override == ["original"], "证明材料须取原件 " + pos)
-            if blocked or t["mode"] == "execute" or t.get("footage_scope") or re.search(NOART, text):
+            if no_chart:
+                require(not set(override) & {"schedule", "flow", "architecture", "map", "data"},
+                        "图表受限，须先核准范围 " + pos)
+            if blocked or global_text_only or t["mode"] == "execute" or t.get("footage_scope") or re.search(NOART, text):
                 require(not set(override) & {"art", "board", "demo"}, "当前范围不允许新增生成图 " + pos)
             if any(i["scope"] == "design" for i in t.get("interfaces", {}).values()) and "demo" in choices:
                 require("demo" in override, "须先核准界面范围 " + pos)
@@ -179,8 +229,10 @@ def plan_visuals(plan, data):
         t["visuals"] = {}
         for key in choices:
             method, action = ROUTES[key]
-            t["visuals"][key] = dict(method=method, action=action, guide=GUIDE)
-            summary.setdefault(key, dict(method=method, action=action, sections=[]))["sections"].append(pos)
+            guide = "references/schedule.md" if key == "schedule" else GUIDE
+            t["visuals"][key] = dict(method=method, action=action, guide=guide)
+            row = summary.setdefault(key, dict(method=method, action=action, guide=guide, sections=[]))
+            row["sections"].append(pos)
     return summary
 
 
@@ -194,8 +246,9 @@ def bind_sources(item, work, base, path, bound, filetype):
     require(method in {"imagegen", "svg"}, "render 仅用于出图与逻辑图")
     if method == "svg":
         require(
-            item["kind"] not in {"分镜", "交互界面", "影片", "视觉样稿"} and not item.get("film"),
-            "不能以逻辑图代替分镜、界面样稿或样片",
+            item["kind"] not in CREATIVE
+            and not item.get("film"),
+            "不能以 SVG 逻辑图代替创意画面、分镜、界面样稿或样片",
         )
         from svg_review import check_diagram
 

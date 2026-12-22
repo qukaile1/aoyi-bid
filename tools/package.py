@@ -12,6 +12,7 @@ SKILL = PLUGIN/"skills/aoyi-media-bid"
 DIST = ROOT/"dist"
 FILES = SKILL/"scripts/files.json"
 RENDERER = "scripts/render_views.mjs"
+V52_REQUIRED = {"references/schedule.md", "scripts/changeover.py", "references/creative.md"}
 V5_REQUIRED = {
     "scripts/" + name + ".py" for name in (
         "propagation", "communication", "ima_reader", "interfaces", "investment",
@@ -69,6 +70,8 @@ def main():
         if b"\r" in buf or b"/Users/" in buf or b"file://" in buf:
             raise SystemExit("Line endings or local paths in "+key)
         content[key]=buf
+    if number >= (5, 2, 0) and not V52_REQUIRED.issubset(content):
+        raise SystemExit("Missing scheduling or creative review files")
     if number >= (5, 1, 0) and not V5_REQUIRED.issubset(content):
         raise SystemExit("Missing v5 files: " + ", ".join(sorted(V5_REQUIRED.difference(content))))
     if number >= (4, 1, 0) and not V41_FILES.issubset(content):

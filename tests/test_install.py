@@ -217,6 +217,16 @@ class TestInstall(unittest.TestCase):
         self.cli('--upgrade', fail=True)
         self.assertFalse((self.home / 'skill-backups').exists())
 
+    def test_schedule_resources_required_for_new_version_only(self):
+        self.old("5.1.2")
+        before = tree(self.dest)
+        manifest_path = self.src / MANIFEST
+        data = json.loads(manifest_path.read_text(encoding="utf-8"))
+        del data["sha256"]["scripts/changeover.py"]
+        manifest_path.write_text(json.dumps(data), encoding="utf-8")
+        self.assertIn("文件清单不完整", self.cli("--upgrade", fail=True))
+        self.assertEqual(tree(self.dest), before)
+
     def test_bad_payload(self):
         self.old()
         original = tree(self.dest)

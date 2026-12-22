@@ -132,6 +132,16 @@ def tasks_for(t, req):
         return ["edit", "delivery"]
     creative = t["mode"] != "execute"
     design=creative and any(k["scope"]=="design" for k in t.get("interfaces",{}).values())
+    # 工种出现在时间表标题中，不代表另有创作委托。
+    from visuals import SCHEDULE
+
+    if (not design and role in {"story", "film", "space", "social"}
+            and SCHEDULE.search(re.sub(r"\s+", "", own))
+            and not re.search(
+                r"分镜|脚本|样稿|样机|飞机稿|创意|设计稿|样片|原型|效果图|另(?:交|附|做)|与|和|及|并|、|，|；",
+                own + " " + matched,
+            )):
+        return ["delivery"]
     if role in ("handoff", "risk", "after", "quality"):
         if design:jobs.extend(["journey","interaction","sample"])
         if role == "risk" and has("现场|演出|直播|会务|展演|联排|客流|人流|场地|疏散"):
@@ -163,7 +173,7 @@ def tasks_for(t, req):
     if role == "learn" or "ME-05" in t["refs"] or direct("看板|监测|复盘|成效|归因|转化率|仪表盘|驾驶舱"):
         jobs.append("dashboard")
     if creative:
-        if role in ("space", "story") or direct("主视觉|海报|展板|视觉识别|文创|包装设计|品牌形象"):
+        if role in ("space", "story") or direct("主视觉|海报|展板|视觉识别|文创|包装设计|品牌形象|飞机稿|视觉样机|场景样机"):
             jobs.append("art")
         if (
             role == "film"
@@ -179,7 +189,7 @@ def tasks_for(t, req):
         if (
             role in ("story", "social", "space", "film")
             or "interaction" in jobs
-            or direct("小样|试制|试稿|样品|样稿|样片|试拍")
+            or direct("小样|试制|试稿|样品|样稿|样片|试拍|飞机稿|载体样机|场景样机|视觉样机")
         ):
             jobs.append("sample")
     if (
@@ -239,6 +249,38 @@ def assign(plan, data):
         )
         for key, positions in by_job.items()
     }
+
+
+def assign_reviews(plan):
+    """制作范围核定后按节派复核。保留写手分工和六岗独立评审。"""
+    def add(key, role, output, review, guide, positions):
+        if positions:
+            plan["assignments"][key] = dict(
+                role=role, output=output, review=review, guide=guide, sections=positions,
+            )
+            ids = plan["guides"].setdefault(guide, [])
+            ids.extend(pos for pos in positions if pos not in ids)
+
+    creative, schedule = [], []
+    for pos, task in plan["tasks"].items():
+        if task["task"] == "proof":
+            continue
+        visuals = set(task.get("visuals", {}))
+        if "schedule" in visuals:
+            schedule.append(pos)
+        if task["mode"] not in ("strategy", "sample") or task.get("footage_scope"):
+            continue
+        if visuals & {"art", "board", "demo"} or set(task["jobs"]) & {
+            "art", "film", "interaction", "space", "sample"
+        }:
+            creative.append(pos)
+
+    add("creative_review", "创意总监", "选稿理由、退改处与复验结果",
+        "按获准范围看作品与载体。观众能否看懂，画面与脚本是否一致？",
+        "references/creative.md", creative)
+    add("schedule_review", "制片统筹", "可编辑排期、关键交接与时限复核",
+        "最紧的交接能否按时？谁决定调整，凭什么验收？",
+        "references/schedule.md", schedule)
 
 
 def sample_choices(plan):

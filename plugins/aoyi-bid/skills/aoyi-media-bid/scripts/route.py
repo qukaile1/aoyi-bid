@@ -94,6 +94,7 @@ def main():
     p.add_argument("--mode", choices=["strategy", "sample", "execute", "unknown"], required=True)
     p.add_argument("--problem", choices=idx["ideas"], default="unknown")
     p.add_argument("--support", choices=[k for k in idx["ideas"] if k != "unknown"])
+    p.add_argument("--schedule", action="store_true", help="包含履约排期、路线图或换场复核")
     p.add_argument("--spatial", action="store_true", help="包含空间设计或展陈复核")
     p.add_argument("--interactive", action="store_true", help="涉及用户实际操作的交互页面")
     a = p.parse_args()
@@ -111,6 +112,8 @@ def main():
         print(
             "交互任务读 references/interaction.md。核操作路径、界面状态、图片及成册可读性，按创作权限执行。"
         )
+    if a.schedule:
+        print("排期任务读 references/schedule.md。核里程碑、交接、可编辑底表与时间缺口。")
     if a.spatial:
         print(
             "空间任务读 references/modeling.md。按授权范围使用 references/spatial-art.md 和 references/scene-review.md。"

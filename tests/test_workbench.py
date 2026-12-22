@@ -93,26 +93,58 @@ class Workbench(unittest.TestCase):
         doc['strategy'].update(audience='家长',decision='理解课程',action='查看课程样例')
         doc['research'][0].update(source='模拟附件',location='首行',checked='2020-01-01',fact='一张竖版')
         doc['required'][0].update(clause='模拟第1项',spec='竖版',count=2)
-        a=self.work/'a.svg'
-        a.write_text('<svg width="240" height="360"></svg>')
+        from test_scene import png
+        a=self.work/'a.png'
+        a.write_bytes(png(16))
         self.run_cmd('seal',p,script='portfolio',ok=False)
         doc['works'][0].update(file=a.name,purpose='模拟成稿',credit='合成图',rights='仅测试')
-        b=self.work/'b.svg'
+        b=self.work/'b.png'
         b.write_bytes(a.read_bytes())
         doc['works'].append(dict(doc['works'][0],file=b.name))
         def save():
             p.write_text(json.dumps(doc),encoding='utf-8')
         save()
         self.assertIn('重复计件',self.run_cmd('seal',p,script='portfolio',ok=False))
-        b.write_text('<svg width="300" height="450"></svg>')
+        b.write_bytes(png(120))
         self.run_cmd('seal',p,script='portfolio')
         self.run_cmd('check',p,script='portfolio',ok=False)
         for item in doc['works']:
             item.update(status='通过',review='合成文件校验测试')
         save()
         self.run_cmd('check',p,script='portfolio')
-        b.write_text('<svg width="200" height="310"></svg>')
+        b.write_bytes(png(205))
         self.run_cmd('check',p,script='portfolio',ok=False)
+
+    def test_creative_svg_without_render_and_native_schedule(self):
+        from zipfile import ZipFile
+        import portfolio
+        d = portfolio.template("a1", 1)
+        d.update(scope="复核", industry="活动", basis="测试", research=[], research_limit="内部演练")
+        d["strategy"].update(audience="观众", decision="选场", action="预约", evidence=[])
+        item, work = d["required"][0], d["works"][0]
+        item.update(kind="主视觉", clause="A", spec="首屏")
+        work.update(file="draft.svg", purpose="展示")
+        (self.work / "draft.svg").write_text("<svg />")
+        with self.assertRaisesRegex(ValueError, "SVG"):
+            portfolio.snapshot(d, self.work, new_seal=True)
+        self.assertIn("draft.svg", portfolio.snapshot(d, self.work))  # 历史记录可读
+        item["kind"] = "排期"
+        work["file"] = "plan.pdf"
+        (self.work / "plan.pdf").write_bytes(b"%PDF-1.7")
+        with self.assertRaisesRegex(ValueError, "可编辑"):
+            portfolio.snapshot(d, self.work, new_seal=True)
+        work["schedule_source"] = "plan.xlsx"
+        for version in ("first", "changed"):
+            with ZipFile(self.work / "plan.xlsx", "w") as z:
+                z.writestr("[Content_Types].xml", "<Types/>")
+                z.writestr("xl/workbook.xml", "<workbook/>")
+                z.writestr("xl/worksheets/sheet1.xml", version)
+            files = portfolio.snapshot(d, self.work, new_seal=True)
+            self.assertEqual(set(files), {"plan.pdf", "plan.xlsx"})
+            if version == "first":
+                old = files
+            else:
+                self.assertNotEqual(files, old)
 
     def test_unrelated_scene(self):
         import portfolio

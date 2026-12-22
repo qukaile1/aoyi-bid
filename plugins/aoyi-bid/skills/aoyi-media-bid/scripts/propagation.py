@@ -223,7 +223,7 @@ def build(data, source, mirror, early=False, fragment=False, investment=None, fo
     texts = {}
     b = data["communication"]
     base = [] if source == "none" else (["CI-06", "CI-07"] if b["mode"] == "execute" else CORE)
-    from proposal import footage_scope, assign, GUIDE, sample_choices
+    from proposal import footage_scope, assign, GUIDE, sample_choices, assign_reviews
 
     tasks = {}
     for i, c in enumerate(data["chapters"], 1):
@@ -324,6 +324,7 @@ def build(data, source, mirror, early=False, fragment=False, investment=None, fo
 
     result["visuals"] = plan_visuals(result, data)
     result["guides"] = route.guides(result, data)
+    assign_reviews(result)
     if investment is not None:
         from investment import confirmed
 
@@ -646,7 +647,7 @@ def main():
             print(
                 "内部出图分工",
                 "、".join(k + " " + v["method"] for k, v in d["visuals"].items()),
-                "。获准制作时按 references/visuals.md 执行。",
+                "。按各项 guide 复核，获准后再制作。",
             )
         if d["interfaces"]:
             print("交互设计与既有页面核验见 references/interaction.md。按需求号定位主答节")

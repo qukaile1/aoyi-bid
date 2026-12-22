@@ -88,7 +88,7 @@ python3 -B scripts/propagation.py read signal.json 7.2
 
 ## 校正分工
 
-看 assignments 的主责、产出与首轮复核问题。sample_choices 只给[选样建议](art-direction.md)，不增加合同义务。interfaces 指向[界面任务](interaction.md)的主答节，visual_limit 优先于工具建议，visuals 的 method、action 与 guide 按[出图指令](visuals.md)执行。计划本身不生成作品。
+看 assignments 的主责、产出与首轮复核问题。sample_choices 只给[选样建议](art-direction.md)，不增加合同义务。interfaces 指向[界面任务](interaction.md)的主答节，visual_limit 优先于工具建议，visuals 的 method、action 与 guide 按[出图指令](visuals.md)执行。schedule 按[履约排期](schedule.md)分开交可编辑底表与路线图。creative_review 为创意总监内部复验，schedule_review 为排期复核，均随适用小节分发，无须另增评分岗位。计划本身不生成作品。
 
 同章共用条款在主答节写清 focus、write。需要纠偏时在该 subs 项记录可查的 basis 和调整内容，重跑原计划。jobs 选[岗位任务](../scripts/proposal.py)的 JOBS 键，visuals 选[图件任务](../scripts/visuals.py)的 ROUTES 键。示例为 `"jobs":["film","sample","delivery"],"visuals":["board"],"basis":"评分第六项要求完整原创画面分镜"`。客观项只核真实证明，固定执行、既定界面或禁止生成的限制不可绕过。按[作品登记](portfolio.md)核对实际文件。
 

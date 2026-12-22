@@ -36,6 +36,23 @@ class Routing(unittest.TestCase):
         self.assertEqual(plan["tasks"]["1.2"]["interfaces"]["B"]["scope"], "design")
         self.assertEqual(plan["tasks"]["1.3"]["visuals"]["flow"]["method"], "svg")
 
+    def test_review_scope_follows_the_requested_deliverables(self):
+        src = fragment()
+        src["requirement_text"]["A"] = "提交宣传片拍摄排期表"
+        src["chapters"][0]["subs"][0]["name"] = "宣传片拍摄排期表"
+        plan = p.build(src, "none", None, fragment=True)
+        schedule = p.packet(plan, "1.1")[0]
+        self.assertEqual(set(schedule["task"]["visuals"]), {"schedule"})
+        self.assertIn("schedule_review", schedule["assignments"])
+        self.assertIn("references/schedule.md", schedule["guides"])
+        for key in ("creative_review", "film", "sample"):
+            self.assertNotIn(key, schedule["assignments"])
+        artwork = p.packet(plan, "1.2")[0]
+        self.assertEqual(artwork["assignments"]["creative_review"]["sections"], ["1.2"])
+        self.assertNotIn("schedule_review", artwork["assignments"])
+        self.assertNotIn("references/schedule.md", artwork["guides"])
+        self.assertNotIn("creative_review", p.packet(plan, "1.3")[0]["assignments"])
+
     def test_change_scope_versus_pagination(self):
         raw = fragment()
         plan = p.build(raw, "none", None, fragment=True)

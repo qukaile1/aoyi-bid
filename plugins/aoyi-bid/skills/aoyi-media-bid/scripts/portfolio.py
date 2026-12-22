@@ -7,7 +7,7 @@ import re
 import sys
 from workbench import ERROR, digest, filled, inside, load, require, write
 
-CATEGORIES = ('主视觉','海报','包装','品牌','文创','分镜','影片','新媒体','展陈','舞美','导视','媒介','交互界面','流程图','架构图','关系图','视觉样稿','其他')
+CATEGORIES = ('主视觉','海报','包装','品牌','文创','分镜','影片','新媒体','展陈','舞美','导视','媒介','交互界面','流程图','架构图','关系图','视觉样稿','排期','其他')
 
 
 def template(package,revision):
@@ -89,7 +89,24 @@ def film_plan(item,work,path):
                 '与规定片长不符 '+path.name)
 
 
-def snapshot(d,base):
+def bind_schedule(work, base, bound):
+    """排期预览与可编辑原件只算一件。只核文件结构，时点与公式另验。"""
+    from zipfile import BadZipFile, ZipFile
+
+    name = work.get("schedule_source", work["file"])
+    src = inside(base, name)
+    parts = {".xlsx": "xl/workbook.xml", ".docx": "word/document.xml", ".pptx": "ppt/presentation.xml"}
+    part = parts.get(src.suffix.lower())
+    require(part, "请登记排期的可编辑底表或源件")
+    try:
+        with ZipFile(src) as z:
+            require(part in z.namelist() and "[Content_Types].xml" in z.namelist(), "缺排期源件结构")
+    except BadZipFile:
+        raise ValueError("排期源件格式无效") from None
+    bound[name] = digest(src)
+
+
+def snapshot(d,base,*,new_seal=False):
     require(filled(d.get('package')) and type(d.get('revision')) is int and d['revision']>0,'缺包号或版次')
     require(all(filled(d.get(k)) for k in ['scope','industry','basis']),'缺范围、行业或依据')
     facts=indexed(d['research'])
@@ -122,10 +139,19 @@ def snapshot(d,base):
         key=v.get('item')
         require(key in expected and filled(v.get('purpose')),'作品未对应交付项或未说明用途')
         p=inside(base,v['file'])
-        filetype(p)
         item=expected[key]
+        from visuals import CREATIVE, bind_sources
+        if new_seal and item["kind"] in CREATIVE:
+            require(p.suffix.lower() != ".svg" and not v.get("svg"), "重点创意画面不能用 SVG 代交")
+        if item["kind"] == "排期":
+            require(not item.get("render") and not v.get("svg"), "排期请用原生图表")
+            bind_schedule(v, base, bound)
+            if v.get("schedule_source", v["file"]) != v["file"]:
+                require(p.suffix.lower() in {".png", ".jpeg", ".jpg", ".pdf", ".docx", ".pptx"}, "请登记可读的排期预览")
+                filetype(p)
+        else:
+            filetype(p)
         film_plan(item,v,p)
-        from visuals import bind_sources
         bind_sources(item,v,base,p,bound,filetype)
         series=item.get('series')
         visual=v.get('visual')
@@ -191,7 +217,7 @@ def main():
         for key,item in art.items():
             print(key,item['version'],item['master'],'master_sha256',hashes[key])
         return
-    hashes=snapshot(d,base)
+    hashes=snapshot(d,base,new_seal=arg.mode=="seal")
     lock=p.with_suffix('.bound.json')
     # Allow review fields to be filled after binding the underlying batch.
     checks={k:v for k,v in d.items() if k!='works'}
