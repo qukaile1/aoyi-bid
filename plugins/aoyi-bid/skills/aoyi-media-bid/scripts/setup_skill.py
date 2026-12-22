@@ -10,7 +10,7 @@ import shutil
 import sys
 import tempfile
 
-VERSION = '4.0.0'
+VERSION = '4.1.0'
 NAME = 'aoyi-media-bid'
 SOURCE = Path(__file__).resolve().parents[1]
 MANIFEST = 'scripts/files.json'
@@ -22,6 +22,7 @@ REQUIRED = {'SKILL.md', 'agents/openai.yaml', 'references/select.md',
             'scripts/check_glb.py', 'scripts/review_bid.py', 'scripts/official_word.py',
             'scripts/check_layout.py'}
 RENDERER = 'scripts/render_views.mjs'
+V41_FILES = {'scripts/decisions.py', 'references/collaboration.md'}
 V4_FILES = {
     'scripts/workbench.py',
     'scripts/portfolio.py',
@@ -80,6 +81,8 @@ def manifest(folder, current=True):
         required.update(SCENE_FILES)
     if number >= (4, 0, 0):
         required.update(V4_FILES)
+    if number >= (4, 1, 0):
+        required.update(V41_FILES)
     if not isinstance(files, dict) or not required.issubset(files):
         raise ValueError('文件清单不完整')
     if len({name.lower() for name in files}) != len(files):

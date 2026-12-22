@@ -1,10 +1,10 @@
 {
   "name": "aoyi-bid",
-  "version": "4.0.0",
-  "description": "奥意传媒标书助手，启动编标前检查公开版本，按包组织创意与写作，联查数量和报价，六岗模拟评审，按公文格式成册。",
+  "version": "4.1.0",
+  "description": "奥意传媒标书助手，启动编标前检查公开版本，默认 B 模式，按包分阶段协作。关键节点和不确定事项暂停，给出选项等人工确认。",
   "skills": "./skills/",
   "interface": {
     "displayName": "奥意传媒标书助手",
-    "shortDescription": "批量编标、创意出图、模拟评标、商务与有效页核验"
+    "shortDescription": "分步协同编标、创意出图、商务核价与六岗评审"
   }
 }

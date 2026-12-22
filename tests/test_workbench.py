@@ -37,7 +37,7 @@ class Workbench(unittest.TestCase):
         self.run_cmd('new',self.csv,self.root,ok=False)
         file=self.work/'样章.txt'
         file.write_text('first')
-        self.run_cmd('record',self.root,'a1','--stage','draft','--by','撰写','--next','补图',file.name)
+        self.run_cmd('record',self.root,'a1','--stage','intake','--by','招标解析','--next','补图',file.name)
         self.assertIn('补图',self.run_cmd('resume',self.root))
         file.write_text('new')
         self.assertIn('文件变更',self.run_cmd('resume',self.root,ok=False))
@@ -56,7 +56,7 @@ class Workbench(unittest.TestCase):
                     dict(package='c',lot='2',due='2026-08-20')):
             with self.assertRaises(ValueError):
                 w.validate([row,dict(row,**bad)])
-        self.run_cmd('record',self.root,'a1','--stage','plan','--by','技术','--next','复核',
+        self.run_cmd('record',self.root,'a1','--stage','intake','--by','技术','--next','复核',
                      '../../b2/R0001/job.json',ok=False)
 
     def test_templates_and_unfinished(self):

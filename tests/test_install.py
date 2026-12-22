@@ -15,6 +15,7 @@ NAME = 'aoyi-media-bid'
 SRC = Path(__file__).resolve().parents[1] / 'plugins' / 'aoyi-bid' / 'skills' / NAME
 SCRIPT = 'scripts/setup_skill.py'
 MANIFEST = 'scripts/files.json'
+V41_FILES = {'scripts/decisions.py', 'references/collaboration.md'}
 V4_FILES = {
     'scripts/workbench.py',
     'scripts/portfolio.py',
@@ -67,6 +68,10 @@ class TestInstall(unittest.TestCase):
         path = self.dest / MANIFEST
         index = json.loads(path.read_text(encoding='utf-8'))
         index['version'] = version
+        if version.startswith(('3.', '4.0.')):
+            for rel in V41_FILES:
+                (self.dest / rel).unlink()
+                del index['sha256'][rel]
         if version.startswith('3.'):
             for rel in V4_FILES:
                 (self.dest / rel).unlink()
@@ -118,10 +123,30 @@ class TestInstall(unittest.TestCase):
         self.assertEqual(tree(backup), old)
         self.assertTrue(V4_FILES.issubset(tree(self.dest)))
 
+    def test_upgrade_from_400_adds_collaboration_and_preserves_backup(self):
+        self.old('4.0.0')
+        old = tree(self.dest)
+        self.assertTrue(V4_FILES.issubset(old))
+        self.assertTrue(V41_FILES.isdisjoint(old))
+        self.cli('--upgrade')
+        [backup] = (self.home / 'skill-backups').glob('*/' + NAME)
+        self.assertEqual(tree(backup), old)
+        self.assertEqual(tree(self.dest), tree(self.src))
+        self.assertTrue(V41_FILES.issubset(tree(self.dest)))
+        self.assertIn('无需重复安装', self.cli('--upgrade'))
+
+    def test_local_400_edits_prevent_upgrade(self):
+        self.old('4.0.0')
+        (self.dest / 'scripts/workbench.py').write_bytes(b'local changes')
+        old = tree(self.dest)
+        self.assertIn('文件版本不符', self.cli('--upgrade', fail=True))
+        self.assertEqual(tree(self.dest), old)
+        self.assertFalse((self.home / 'skill-backups').exists())
+
     def test_v4_core_required(self):
         p = self.src / MANIFEST
         original = p.read_bytes()
-        for name in sorted(V4_FILES):
+        for name in sorted(V4_FILES | V41_FILES):
             data = json.loads(original)
             del data['sha256'][name]
             p.write_bytes(json.dumps(data).encode())
@@ -139,12 +164,12 @@ class TestInstall(unittest.TestCase):
         self.assertEqual(tree(self.dest), tree(self.src))
         self.assertTrue(set(SCENE_FILES).issubset(tree(self.dest)))
 
-    def test_missing_or_modified_scene_files_preserve_previous_install(self):
-        self.old('3.2.0')
+    def test_missing_or_modified_required_files_preserve_previous_install(self):
+        self.old('4.0.0')
         old = tree(self.dest)
         path = self.src / MANIFEST
         data = path.read_bytes()
-        for name in SCENE_FILES:
+        for name in sorted(set(SCENE_FILES) | V41_FILES):
             with self.subTest(name=name):
                 target = self.src / name
                 original = target.read_bytes()

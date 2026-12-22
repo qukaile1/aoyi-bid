@@ -15,9 +15,20 @@ import check_update as u
 
 
 class Tests(unittest.TestCase):
-    def fake(self, remote):
-        with patch.object(u, "installed", return_value="3.2.0"), patch.object(u, "latest", return_value=remote):
+    def fake(self, remote, local="3.2.0"):
+        with patch.object(u, "installed", return_value=local), patch.object(u, "latest", return_value=remote):
             return u.probe()
+
+    def test_collaboration_release_notification(self):
+        for old in ("3.2.0", "3.3.0", "4.0.0"):
+            with self.subTest(installed=old):
+                result = self.fake("4.1.0", old)
+                self.assertEqual(result["status"], "update_available")
+                self.assertEqual(result["installed"], old)
+                self.assertEqual(result["url"], u.BASE + "tag/v4.1.0")
+                self.assertIn("本次沿用当前版本", result["message"])
+        self.assertEqual(self.fake("4.1.0", "4.1.0")["status"], "current")
+        self.assertEqual(self.fake("4.0.0", "4.1.0")["status"], "ahead")
 
     def test_version_order(self):
         self.assertEqual(self.fake("3.10.0")["status"], "update_available")

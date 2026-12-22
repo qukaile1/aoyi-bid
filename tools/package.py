@@ -12,6 +12,7 @@ SKILL = PLUGIN/"skills/aoyi-media-bid"
 DIST = ROOT/"dist"
 FILES = SKILL/"scripts/files.json"
 RENDERER = "scripts/render_views.mjs"
+V41_FILES = {'scripts/decisions.py', 'references/collaboration.md'}
 V4_FILES = {
     'scripts/workbench.py',
     'scripts/portfolio.py',
@@ -43,7 +44,8 @@ def main():
     version=json.loads((PLUGIN/".codex-plugin/plugin.json").read_text(encoding="utf-8"))["version"]
     if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+",version):
         raise SystemExit("Invalid release number")
-    spatial = tuple(map(int, version.split("."))) >= (3, 3, 0)
+    number = tuple(map(int, version.split(".")))
+    spatial = number >= (3, 3, 0)
     content={}
     for p in sorted(SKILL.rglob("*")):
         if p.is_symlink():
@@ -58,7 +60,9 @@ def main():
         if b"\r" in buf or b"/Users/" in buf or b"file://" in buf:
             raise SystemExit("Line endings or local paths in "+key)
         content[key]=buf
-    if tuple(map(int,version.split('.'))) >= (4,0,0) and not V4_FILES.issubset(content):
+    if number >= (4, 1, 0) and not V41_FILES.issubset(content):
+        raise SystemExit('Missing collaboration files: ' + ', '.join(sorted(V41_FILES.difference(content))))
+    if number >= (4, 0, 0) and not V4_FILES.issubset(content):
         raise SystemExit('Missing v4 files: ' + ', '.join(sorted(V4_FILES.difference(content))))
 
     if spatial and not SCENE_FILES.issubset(content):

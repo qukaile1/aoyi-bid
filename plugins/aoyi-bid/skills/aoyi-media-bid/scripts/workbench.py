@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-STAGES = ('intake', 'research', 'plan', 'art', 'draft', 'business', 'review', 'assembly')
+STAGES = ('intake', 'research', 'art', 'plan', 'draft', 'bulk', 'business', 'review', 'assembly')
 MODULES = ('portfolio', 'manuscript', 'commercial', 'panel')
 ALIASES = {'标包标识':'package', '项目编号':'project', '包号':'lot', '投标主体':'bidder',
            '来源':'source', '截止时间':'due', '负责人':'owner', '行业':'sector', '线索编号':'lead_id'}
@@ -125,14 +125,14 @@ def revision(base):
     return folder,int(folder.name[1:])
 
 
-def make_revision(base, row, number, reason):
+def make_revision(base, row, number, reason, mode="B"):
     require(number<=9999 and filled(reason), '须给出新版本依据或核对版本号')
     work = base/f'R{number:04d}'
     work.mkdir()
     (work/'records').mkdir()
     write(work/'job.json',dict(package=row['package'], revision=number, intake=row, reason=reason,
-                               created=stamp()))
-    print(row['package'],work.name,reason)
+                               created=stamp(),mode=mode))
+    print(row['package'],work.name,'协同模式',mode,reason)
 
 
 def same(data, key, num):
@@ -175,11 +175,13 @@ def latest(work):
 
 
 def record(work,a):
+    from decisions import Log
+    Log(work).guard(a.stage)
     require(filled(a.by) and filled(a.next), '须注明责任岗位和下一步')
     files = {}
     for name in a.files:
         p=inside(work,name)
-        require(p.relative_to(work).parts[0] not in ('records','job.json'), '请记录实际产物')
+        require(p.relative_to(work).parts[0] not in ('records','decisions','job.json'), '请记录实际产物')
         files[p.relative_to(work).as_posix()]=digest(p)
     paths=records(work)
     number=int(paths[-1].stem)+1 if paths else 1
@@ -220,6 +222,15 @@ def compare_prior(work,key,num,review):
 def audit(work,row,num,draft):
     key=row['package']
     issues=[]
+    from decisions import Log
+    try:
+        # Read-only diagnostics still run. Do not label a pending lot as cleared.
+        log=Log(work)
+        log.guard('review' if draft else 'final',diagnostic=True)
+        if not draft:
+            log.bound_final()
+    except ERROR as e:
+        issues.append('协同暂停 '+str(e))
     data={}
     for name in MODULES:
         try:
@@ -332,12 +343,15 @@ def main():
     create=cmds.add_parser('new',help='从 JSON 数组或 CSV 新建批次')
     create.add_argument('queue',type=Path)
     create.add_argument('root',type=Path)
+    create.add_argument('--mode', choices=('A','B','C'), default='B',
+                        help='A 全程协同、B 关键节点协同（默认）、C 分步指令')
     for action in ('resume','prepare','record','revise','audit','learn'):
         s=cmds.add_parser(action)
         s.add_argument('root',type=Path)
         s.add_argument('package',nargs=None if action in ('record','revise') else '?')
         if action=='revise':
             s.add_argument('--reason',required=True)
+            s.add_argument('--mode',choices=('A','B','C'),help='仅按人工明确要求切换，默认继承')
         if action=='record':
             s.add_argument('--stage',choices=STAGES,required=True)
             s.add_argument('--by',required=True)
@@ -354,7 +368,7 @@ def main():
         for row in rows:
             base=root/row['package']
             base.mkdir()
-            make_revision(base,row,1,'核实正式文件、截止时间与包号')
+            make_revision(base,row,1,'核实正式文件、截止时间与包号',a.mode)
         for warning in conflicts(rows):
             print(warning)
         return 0
@@ -377,7 +391,11 @@ def main():
             work,num=revision(base)
             context(work,row,num)
             if a.cmd=='revise':
-                make_revision(base,row,num+1,a.reason)
+                from decisions import Log
+                log=Log(work)
+                require(not any(c['state']=='stop' for c in log.items.values()),
+                        '本包已停止，须人工明确重开')
+                make_revision(base,row,num+1,a.reason,a.mode or log.mode)
             elif a.cmd=='record':
                 record(work,a)
             elif a.cmd=='prepare':
@@ -388,6 +406,11 @@ def main():
                 timing='期限待核' if not due else ('所记期限已过 '+due if instant(due)<=datetime.now(timezone.utc) else due)
                 print(key,work.name,timing,msg,flush=True)
                 fail |= stale
+                if a.cmd=='resume':
+                    from decisions import Log
+                    log=Log(work)
+                    log.status()
+                    fail |= any(c['state']=='changed' for c in log.items.values())
                 if a.cmd=='audit':
                     if stale:
                         print('旧记录待更新，不能通过联合预审。')
