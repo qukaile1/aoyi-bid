@@ -77,5 +77,5 @@ python3 -B scripts/decisions.py ask "$P" "$P/参投选项.json"
 - 明确撤回、恢复停办或修改已确认稿时，核实原决定和影响范围。如 `python3 -B scripts/decisions.py reopen "$P" demo-01/R0001/Q0001 --by 投标负责人 --reply '确认重开'`。已确认的阶段稿也可用明确的本包修改原话重开。修改不能恢复停办包。重开使本步和受影响的下游确认失效，其他疑点仍需解决。
 - 发现新疑点立即停问。依据变化、返工、撤回或选项调整时，更新证据及选项，在同阶段同类型问题里加 `"replace":"demo-01/R0001/Q0001"` 指向实际旧记录，重新 `ask`。保留历史，不沿用失效答复。
 - 正式更正用 `python3 -B scripts/workbench.py revise 项目路径/批次甲 demo-01 --reason '更正涉及场次'` 新建版本，旧版只读。核对更正最早影响哪一步，范围不明先问。
-- 仅 A、B 同包相邻版且登记、模式相同，才可沿用受影响步骤以前全部已确认、有依据的决定。将必要文件原样复制到新版同一路径，在首次登记前执行如 `python3 -B scripts/decisions.py carry 项目路径/批次甲/demo-01/R0002 --before draft --reason '更正仅从样章起，前序已逐项核对'`。复核原决定、答复人和文件摘要。失败则缩小范围或重问，不复制决策目录。
+- 仅 A、B 同包相邻版且登记、模式相同，才可沿用受影响步骤以前全部已确认、有依据的决定。将必要文件原样复制到新版同一路径，在首次登记前执行如 `python3 -B scripts/decisions.py carry 项目路径/批次甲/demo-01/R0002 --before plan --reason '原件与创意决定未变，已逐项核对'`。整包从规划起须重建[本版清单与凭证](capabilities.md)并确认，不复制旧版锁定记录。复核原决定、答复人和文件摘要。失败则缩小范围或重问，不复制决策目录。
 - **商务和终审每版重核。** 商务关联 `commercial.json`，终审关联 `volume.json` 和全部实际分册。对当前版执行 `python3 -B scripts/decisions.py check "$P" final`，再按工作区要求审计。通过后仍须走企业审批。

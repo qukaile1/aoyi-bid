@@ -1,6 +1,6 @@
 {
   "name": "aoyi-bid",
-  "version": "5.2.2",
+  "version": "6.0.0",
   "description": "按评分协同编制技术标与商务标，审创意和样机，编排项目路线图并复核关键交接。",
   "skills": "./skills/",
   "interface": {

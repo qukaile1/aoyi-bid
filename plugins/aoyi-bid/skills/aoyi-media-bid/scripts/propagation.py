@@ -333,6 +333,11 @@ def build(data, source, mirror, early=False, fragment=False, investment=None, fo
         tier = confirmed(investment)
         if tier:
             result["effort"] = dict(tier=tier, guide=GUIDE[tier])
+    from registry import profile
+    from capabilities import VERSION
+    result["skill_version"] = VERSION
+    if not (early or fragment):
+        result["capabilities"] = profile(result)
     result["seal"] = fingerprint(result)
     return result
 
@@ -378,6 +383,13 @@ def packet(d, key, delta=False):
     header = ("package", "revision", "early", "fragment", "source")
     report = {k: d[k] for k in header}
     report["map_seal"] = d["seal"]
+    report["skill_version"] = d.get("skill_version", "旧版")
+    if "capabilities" in d:
+        from registry import CATALOG
+        report["candidate_capabilities"] = {
+            k: dict(**row, **CATALOG[k]) for k,row in d["capabilities"].items()
+            if core or not row["sections"] or set(scope) & set(row["sections"])
+        }
     report["copy_scope"] = (
         "只交本包方案、作品、承诺及必要证明。内部取材、评奖参考、试读和编标自查不得入稿。"
         "履约质控、验收与规定披露照实保留。业绩只说明有据合同服务对应本包哪项工作，缺证单独反馈。"
@@ -652,7 +664,16 @@ def main():
             load(args.investment) if args.investment else None,
             folder=args.out.resolve().parent,
         )
+        managed = "capabilities" in d and args.out.name == "signal.json"
+        if managed:
+            from capabilities import SCOPE, ANSWERS, LOCK
+            require(not any((args.out.parent/name).exists() for name in (SCOPE, ANSWERS, LOCK)),
+                    "本版已有能力记录，请另开工作版保留旧决定")
         write(args.out, d)
+        if managed:
+            from capabilities import create
+            create(args.out.resolve().parent, d)
+            print("已生成全量适用性与原件逐条应答底表。请先核定全部",len(d["capabilities"]),"项，疑点先给选项。")
         print(
             "本包候选任务",
             "、".join(dict.fromkeys(j["role"] for j in d["assignments"].values())) or "只核证明",
@@ -687,6 +708,14 @@ def main():
             args.map, current=getattr(args, "plan", None), check_local=not getattr(args, "volume", None)
         )
         if args.cmd == "read":
+            if "capabilities" in d and args.map.name == "signal.json":
+                from capabilities import locked, LOCK
+                root = args.map.resolve().parent
+                if (root/LOCK).exists():
+                    from capabilities import handover
+                    print(json.dumps(handover(root,d,args.section),ensure_ascii=False,indent=1))
+                else:
+                    print("适用范围尚未锁定，仅供规划，不能据此批量交稿。")
             show(d, args.section, args.delta)
         elif args.cmd == "trace":
             write(args.trace, trace_template(d, args.sample))

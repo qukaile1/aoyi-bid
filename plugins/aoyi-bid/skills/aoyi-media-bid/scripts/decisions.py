@@ -245,6 +245,13 @@ class Log:
                 unchanged=all(wb.digest(wb.inside(self.work,n))==v for n,v in c['hashes'].items())
             except wb.ERROR:
                 unchanged=False
+            # A standalone decision made before dispatch cannot approve a later whole-lot plan.
+            if (c['kind']=='gate' and index(c['stage'])>=index('plan')
+                    and ((self.work/'signal.json').exists() or (self.work/'capabilities.json').exists())):
+                required={'signal.json','capabilities.json','capabilities.lock.json'}
+                if c['stage']=='assembly':
+                    required.add('answers.json')
+                unchanged = unchanged and required.issubset(c['hashes'])
             if not unchanged:
                 self.invalidate(c['stage'],'changed')
 
@@ -270,6 +277,8 @@ class Log:
         need(prev.mode==self.mode and prev.job['intake']==self.job['intake']
              and not any(c['state']=='stop' for c in prev.items.values()),
              '原包登记、模式或停办状态不允许沿用')
+        need(index(before)<=index('plan') or not (prev.work/'signal.json').exists(),
+             '整包规划凭证与版次绑定，沿用范围最晚选 --before plan')
         prev.require_prior(before)
         cards=[c for c in prev.items.values() if index(c['stage'])<index(before)]
         need(cards and all(c['state']=='approve' and c['hashes'] for c in cards),
@@ -338,6 +347,16 @@ class Log:
                  '请关联项目依据或阶段成果')
             hashes[name]=wb.digest(p)
         if data['kind']=='gate':
+            if index(step)>=index('plan') and ((self.work/'signal.json').exists() or (self.work/'capabilities.json').exists()):
+                from capabilities import gate
+                hashes.update(gate(self.work,step,self))
+                if step=='assembly':
+                    from reading import read_index
+                    try:
+                        _, gaps = read_index(self.work, read(wb.inside(self.work,'volume.json')))
+                    except (RuntimeError, ImportError) as exc:
+                        raise ValueError('终审前先核逐条应答页 '+str(exc)) from exc
+                    need(not gaps, '终审前先处理阅读缺项 '+'、'.join(gaps[:6]))
             if step=='business' and (self.work/'commercial.json').exists():
                 hashes['commercial.json']=wb.digest(wb.inside(self.work,'commercial.json'))
             if step=='assembly' and (self.work/'volume.json').exists():
@@ -464,6 +483,9 @@ def main():
     elif a.op=='check':
         need(wb.revision(log.work.parent)[0]==log.work,'旧版只准查看')
         log.guard(a.stage)
+        if (log.work/'signal.json').exists() and index(a.stage)>index('plan'):
+            from capabilities import gate
+            gate(log.work,tuple(STEPS)[index(a.stage)-1],log)
         if a.stage=='final':
             log.bound_final()
         if any(c['stage']==a.stage and c['state'] in ('revise','reopen') for c in log.items.values()):

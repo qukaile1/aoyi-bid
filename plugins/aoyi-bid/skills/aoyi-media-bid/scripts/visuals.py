@@ -38,7 +38,7 @@ ROUTES = {
 DIAGRAMS = {"流程图", "架构图", "关系图"}
 CREATIVE = {"主视觉", "海报", "品牌", "包装", "文创", "分镜", "交互界面", "影片", "视觉样稿"}
 RASTER = {".png", ".jpg", ".jpeg", ".webp"}
-FORBID = r"(?:不得|禁用|禁止|不允许|不可|不采用|不能)(?:使用|采用|由|通过|用|采用生成式)?(?:生成式)?(?:AI|人工智能|AIGC|机器生成|生成式工具)|(?:禁止|不得)生成(?:图片|图像)"
+FORBID = r"(?:不得|禁用|禁止|不允许|不可|不采用|不能)(?:使用|采用|由|通过|用|采用生成式)?(?:生成式)?(?:AI|人工智能|AIGC|机器生成|生成式工具)|(?:禁止|不得)生成(?:图片|图像)|(?:不允许|禁止|禁用|不得)(?:使用|调用|用|采用)?(?:自动|内置)?(?:生图|图像生成)(?:工具|模型|服务)?"
 NOART = r"(?:只|仅)(?:需|限|要求)?(?:交|提供|提交|制作|用)?(?:文字|脚本|分镜文字|文案|文字脚本|书面说明)|纯文字|(?:无须|无需|不需|不需要|禁止|不得|不含|不要求)(?:另行|额外)?(?:出图|绘图|画面|配图|图片)"
 OFF = r"(?:无须|无需|不用|不要|不得|不需(?:要)?|不做|不含|不涉及|不要求|不提供|免交|不提交|禁止)(?:做|制作|设计|提供|提交|绘制|另交|另附|出具|生成|另外|单独|新增|开发|任何|可点击|可运行|可播放|交付|使用|原创|实际|完整|视频|动态|静态|交互式|文字|画面|的){0,4}"
 
@@ -59,7 +59,7 @@ SKIP_SCHEDULE = re.compile(
 )
 NO_CHART = re.compile(
     r"(?:仅|只)(?:限|需|要求)?(?:交|提交|提供|用)?(?:文字|书面说明)|纯文字|"
-    r"(?:无需|无须|不得|不含|不要求|禁止|不要|不需要)(?:额外|另行|任何|提交|包括|提供|绘制|制作){0,3}"
+    r"(?:无需|无须|不得|不含|不要求|禁止|不要|不需要)(?:额外|另行|任何|提交|包括|提供|绘制|制作|使用|采用){0,3}"
     r"(?:出图|绘图|图表|图示|任何图)"
 )
 
@@ -74,7 +74,7 @@ TABLE_TOPICS = {
 }
 NO_TABLE = re.compile(
     r"(?:不得|禁止|不用|无需|不需(?:要)?|不含|不允许|不要求|不采用|不使用|不做|不要)(?:另行|绘制|制作|使用|用|采用|附|提交|任何|自制|以){0,3}(?:表格|图表|制表|列表)|"
-    r"纯文字|(?:仅|只)(?:需|限|允许)?(?:交|提交|提供|用|以)?(?:文字段落|连续文字|自然段|段落|纯文本)|"
+    r"纯文字|(?:仅|只)(?:需|限|允许)?(?:交|提交|提供|用|以)?(?:文字段落|文字说明|书面说明|连续文字|自然段|段落|纯文本)|"
     r"(?:按|用|沿用|照填|采用|套用|填写)(?:照)?(?:指定|采购人|附件|规定|提供的|给定的){1,3}(?:原表|表式|表格|表单|模板)|指定原表|沿用原表|按原表|照填原表"
 )
 WRITTEN_FILM = r"分镜(?:头)?(?:脚本|明细|清单|表)|脚本表|文字分镜|镜头表|(?:仅|只)(?:要求|需|限)?(?:交|给|提供|提交|编制|编写|撰写)?(?:视频|短视频|拍摄|短片|宣传片|影片|动画|电影)脚本"
@@ -214,6 +214,73 @@ def pick(task, text, blocked, no_chart=False):
     return result
 
 
+# 单独出现“时间”“视频”“负责”等字眼不足以派工。要求同一小节中有互补线索。
+REVIEW_ONLY = re.compile(r"(?:仅|只)(?:负责|需|作|做|进行)?(?:核对|检查|核验|复核|评审|审核|审阅|审查|校对|验收)")
+PLACEMENT_ONLY = re.compile(r"(?:纯|仅|只)(?:负责|需|做|执行)?(?:媒体|媒介|广告|版位|成片)?(?:投放|监播|刊播|采买|购买版位|播放|播出)")
+FORBID_CREATION = re.compile(r"不得新作|不做创作|不涉及创作|不要求创作|不作创意|不含创作|直接使用原稿|不再设计")
+FILM = re.compile(r"镜头|景别|画外音|运镜|影片|短片|视频|宣传片|微电影|纪录片|专题片|动画|短剧")
+PHASE = re.compile(r"筹备|前期|预热|准备|策划|勘景|进场|拍摄|制作|审核|审签|报审|联排|发布|执行|上线|投放|撤场|复盘|验收")
+
+
+def infer_outputs(task, text, limits):
+    """提取同节、同项的组合线索。只补充可解释的内容候选，不解析为合同新增件数。"""
+    context = text + "；" + limits
+    if task["task"] == "proof" or REVIEW_ONLY.search(context):
+        return {}
+    out = {}
+    tables = not NO_TABLE.search(context)
+    creative = not (task["mode"] == "execute" or task.get("footage_scope")
+                    or PLACEMENT_ONLY.search(context) or FORBID_CREATION.search(context))
+    film = task["task"] == "film" or task.get("delivery") == "film" or FILM.search(text)
+    # 逐条匹配，避免把两项各自零散的线索拼成不存在的任务。
+    for part in re.split(r"[；;。]", text):
+        if not part or re.search(r"统计|回顾|既往|历史记录|现场核查|复核现有|(?:甲方|采购人)(?:已|负责)?(?:提供|给定|确定)|沿用既有|沿用原|已核定|已有定稿", part):
+            continue
+
+        def has(pattern):
+            return re.search(pattern, part)
+
+        stages = has(r"(?:各|每个|不同|分|多个)(?:阶段|环节|节点|工序|批次|时段)") or len(set(PHASE.findall(part))) >= 2
+        timing = has(r"起止|开始.{0,10}(?:完成|结束)|何时.{0,12}何时|工期|时长|时间节点|完成时间|截止|起讫|日期|时限|时点")
+        ties = has(r"依赖|衔接|先后|前置|次序|顺序|起止|节点|交付|里程碑|起讫")
+        series = has(r"逐日|每日|每天|按天|分日|逐周|每周|按周") and has(r"选题|栏目|内容|主题") and has(r"发布|上线|推送|刊发")
+        if ((stages and timing and ties or series) and not SKIP_SCHEDULE.search(part)
+                and not re.search(OFF + r"(?:另行)?(?:项目)?(?:排期|甘特|路线图|进度表|时间表|进度计划)", context)
+                and not PLACEMENT_ONLY.search(context) and task.get("footage_scope") != "placement"):
+            out["schedule"] = "阶段起止与依赖" if not series else "按日或按周列选题及发布安排"
+
+        owners = re.findall(r"谁(?:来|负责|执行|接收|承担|牵头|审批|审定|跟进)|由谁|何人|负责人|责任人|责任岗|责任主体|承办人|主责|协办|牵头人", part)
+        roles = has(r"各岗|岗位|每人|各人|成员|各工种|各自|分角色|各环节|各阶段|团队|分别|分配给")
+        handoff = has(r"移交|交接|交付|接手|承接|交给|配合|协作|替补|交接人|接收")
+        if (tables and not has(OFF + r"(?:列出|列明|明确|交代|说明|写明|安排|提供)")
+                and (len(owners) >= 2 or owners and (roles or handoff) or roles and handoff and has(r"承担|负责|任务|职责"))
+                and not re.search(OFF + r"(?:人员|岗位|团队|职责|工作)(?:分工|职责|安排)", context)):
+            out["staff"] = "多项责任归属或岗位与交接对象"
+
+        if not creative:
+            continue
+        if tables and film and not has(OFF + r"(?:列出|列明|写明|描述|说明|标出|交代)"):
+            if (has(r"逐段|每段|各段|时码|时段|按秒|逐秒|时间段|时间轴|起止")
+                    and has(r"场景|画面|动作|人物") and has(r"同期声|解说|台词|声音|旁白|对白|画外音|配音")
+                    and not re.search(OFF + r"(?:短片|宣传片|视频)?脚本", context)):
+                out["script"] = "分时段对应画面、动作和声音"
+            if (has(r"镜头|镜次|镜序|镜号|每镜|各镜") and has(r"景别|运镜|机位|推拉|镜头运动")
+                    and has(r"秒数|时长|时码|动作|画面|声音|切点")
+                    and not re.search(OFF + r"分镜", context)):
+                out["shots"] = "逐镜对应景别、动作与时长"
+        if has(r"无需|不要求|禁止|不得|不用|不涉及|不提交|不需|不含|不做"):
+            continue
+        if (has(r"提出|提炼|构思|设计|策划|创作|给出|拟定") and has(r"主题|口号|主张|传播语|概念|标语")
+                and has(r"故事|情节|落地|场景|互动|参与方式|玩法|表现手法|延展|贯穿")
+                and not re.search(OFF + r"(?:原创|核心|主)?创意", context)):
+            out["idea"] = "传播主题与具体情节、互动或场景"
+        if (has(r"灯箱|车身|车厢|公交站|大屏|户外屏|站台|道旗|手提袋|包装盒|背景墙|门头|围挡|易拉宝|广告牌")
+                and has(r"应用|呈现|模拟|展示|渲染|绘制|合成|适配|还原") and has(r"效果|样张|示意|图样|上刊样|落地预览")
+                and not re.search(OFF + r"(?:场景|实景|创意|载体)?样机|实拍|实景照片|投放证明|监播记录|历史记录", context)):
+            out["art"] = "展示具体载体上的视觉应用效果"
+    return out
+
+
 def plan_visuals(plan, data):
     counts = Counter(k for t in plan["tasks"].values() for k in t["req"])
     limits = re.sub(r"\s+", "", str(plan.get("constraints", [])))
@@ -229,8 +296,23 @@ def plan_visuals(plan, data):
         if len(ch["subs"]) == 1:
             scope.extend([t["chapter"], t.get("best") or ""])
         scope.extend(plan["requirements"][k] for k in t["req"] if counts[k] == 1)
-        text = "；".join(scope)
-        hints = table_hints(t, text, limits)
+        text = re.sub(r"\s+", "", "；".join(scope))
+        # 共享条款仅继承限制，不把共享内容的每个名词都当成本节独立委托。
+        restricted = "；".join([limits] + [plan["requirements"][k] for k in t["req"] if counts[k] > 1])
+        restricted = re.sub(r"\s+", "", restricted)
+        context = text + "；" + restricted
+        review = REVIEW_ONLY.search(context)
+        placement = t.get("footage_scope") == "placement" or PLACEMENT_ONLY.search(context)
+        inferred = infer_outputs(t, text, restricted)
+        hints = {} if review else table_hints(t, text, restricted)
+        for topic in TABLE_TOPICS:
+            if topic in inferred:
+                hints.setdefault(topic, TABLE_TOPICS[topic][1])
+        if placement:
+            hints.pop("script", None)
+            hints.pop("shots", None)
+        for field in ("tables", "visuals", "routing_basis"):
+            t.pop(field, None)
         if hints:
             t["tables"] = hints
         blocked = global_stop or re.search(
@@ -247,8 +329,18 @@ def plan_visuals(plan, data):
             t["visual_limit"] = "停用生成式出图，按原件改用获准设计稿、实拍或人工绘制。"
             if global_text_only:
                 t["visual_limit"] = "本包有文字或出图限制，按原件核定允许的交付形式。"
-        no_chart = global_chart_limit or NO_CHART.search(re.sub(r"\s+", "", text))
-        choices = pick(t, text, blocked or global_text_only, no_chart)
+        no_chart = global_chart_limit or NO_CHART.search(re.sub(r"\s+", "", context))
+        no_creation = review or placement or FORBID_CREATION.search(context)
+        no_art = blocked or global_text_only or re.search(NOART, restricted) or no_creation
+        choices = pick(t, text, no_art, no_chart)
+        if review:
+            choices = [key for key in choices if key == "original"]
+        elif no_creation:
+            choices = [key for key in choices if key not in {"art", "board", "demo", "clip", "model", "prototype"}]
+        if "schedule" in inferred and not no_chart and "schedule" not in choices:
+            choices.append("schedule")
+        if "art" in inferred and not no_art and not re.search(NOART, text) and "art" not in choices:
+            choices.append("art")
         if "visuals" in sub:
             override = sub["visuals"]
             require(
@@ -265,20 +357,38 @@ def plan_visuals(plan, data):
             if no_chart:
                 require(not set(override) & {"schedule", "flow", "architecture", "map", "data"},
                         "图表受限，须先核准范围 " + pos)
-            if blocked or global_text_only or t["mode"] == "execute" or t.get("footage_scope") or re.search(NOART, text):
+            if review:
+                require(set(override) <= {"original"}, "仅复核任务不得追加制作 " + pos)
+            if no_creation:
+                require(not set(override) & {"clip", "model", "prototype"}, "本节未委托创作 " + pos)
+            if no_art or t["mode"] == "execute" or t.get("footage_scope") or re.search(NOART, text):
                 require(not set(override) & {"art", "board", "demo"}, "当前范围不允许新增生成图 " + pos)
             if any(i["scope"] == "design" for i in t.get("interfaces", {}).values()) and "demo" in choices:
                 require("demo" in override, "须先核准界面范围 " + pos)
             if any(i["scope"] == "fixed" for i in t.get("interfaces", {}).values()):
                 require(not set(override) & {"demo", "prototype"}, "既定界面须先核实范围 " + pos)
             choices = override
-        from deliverables import assign
-        if NO_TABLE.search(text + limits):
+        from deliverables import LABELS, assign
+        if review:
+            require(not sub.get("also_show"), "仅复核任务不得追加派工 " + pos)
+        if no_creation:
+            require("idea" not in sub.get("also_show", []), "未委托创意，不得追加创作 " + pos)
+        if placement:
+            require(not set(sub.get("also_show", [])) & {"script", "shots"}, "纯投放不增加脚本或分镜 " + pos)
+        if NO_TABLE.search(context):
             require(not set(sub.get("also_show", [])) & {"script", "shots", "staff"},
                     "本节表格受限，请按原表或指定格式编制 " + pos)
-        if "board" in choices and not NO_TABLE.search(text + limits):
+        if "board" in choices and not NO_TABLE.search(context):
             t.setdefault("tables", {}).setdefault("shots", TABLE_TOPICS["shots"][1])
         assign(t, text, choices, sub)
+        if no_creation:
+            t.get("outputs", {}).pop("idea", None)
+        elif "idea" in inferred:
+            t.setdefault("outputs", {})["idea"] = LABELS["idea"]
+        if inferred:
+            reasons = {k: v for k, v in inferred.items() if k in t.get("outputs", {})}
+            if reasons:
+                t["routing_basis"] = reasons
         if re.search(r"(?:禁用|不使用|不采用|禁止|不得|无须|无需|不要求|不交|不需要)(?:提交|增加|制作|提供)?九宫格", limits):
             t.get("outputs", {}).pop("grid", None)
         if (re.search(r"(?:只|仅)(?:需|要求)?(?:提供|交|提交|做|制作|补|补充)?(?:一张|一页)?九宫格(?:分镜图|分镜|概览)",text)

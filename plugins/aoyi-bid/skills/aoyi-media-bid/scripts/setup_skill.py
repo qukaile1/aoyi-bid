@@ -10,7 +10,7 @@ import shutil
 import sys
 import tempfile
 
-VERSION = '5.2.2'
+VERSION = '6.0.0'
 V52_FILES = {'references/schedule.md', 'scripts/changeover.py', 'references/creative.md'}
 V51_FILES = {'scripts/pages.py', 'references/select.md', 'references/workbench.md'}
 V501_FILES = {'scripts/svg_review.py','scripts/visuals.py','references/visuals.md'}
@@ -113,6 +113,8 @@ def manifest(folder, current=True):
         required.update(V52_FILES)
     if number >= (5, 2, 2):
         required.update({'scripts/deliverables.py', 'references/deliverables.md'})
+    if number >= (6, 0, 0):
+        required.update({'scripts/capabilities.py', 'scripts/registry.py', 'references/capabilities.md'})
     if not isinstance(files, dict) or not required.issubset(files):
         raise ValueError('文件清单不完整')
     if len({name.lower() for name in files}) != len(files):

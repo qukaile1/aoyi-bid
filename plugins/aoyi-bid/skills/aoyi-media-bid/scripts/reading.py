@@ -92,6 +92,14 @@ def make(folder, plan, trace, volume, *, checked=None):
             gaps.append(pos + " 缺已核主证据页" + ("，" + problem if nums else ""))
         else:
             out.extend(["主证据　" + page_link(proof["file"], min(nums)) + "　物理页段 " + proof["pages"], ""])
+    if "capabilities" in plan:
+        from capabilities import answers, locked
+        answer_gaps, differences, located = answers(folder,plan,locked(folder,plan),content,valid)
+        gaps.extend(answer_gaps)
+        out.extend(["## 原件逐条定位", "", f"已定位 {located}/{len(plan['requirements'])} 条。此数含明确偏离，不能当作满足数。", ""])
+        if differences:
+            out.extend(["明确偏离　"+"、".join(differences)+"。逐条核对是否允许及处置决定。", ""])
+            gaps.append("存在明确偏离，不能自动放行 "+"、".join(differences))
     if plan.get("output_rules") == 1 and any(t.get("outputs") for t in plan["tasks"].values()):
         from deliverables import check as check_outputs
         issues = check_outputs(folder, plan, trace, load(inside(folder, "manuscript.json")),

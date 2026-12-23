@@ -132,7 +132,7 @@ def make_revision(base, row, number, reason, mode="B"):
     work.mkdir()
     (work/'records').mkdir()
     write(work/'job.json',dict(package=row['package'], revision=number, intake=row, reason=reason,
-                               created=stamp(),mode=mode,communication_check=True,delivery_check=True,output_check=True))
+                               created=stamp(),mode=mode,communication_check=True,delivery_check=True,output_check=True,capability_check=True))
     print(row['package'],work.name,'协同模式',mode,reason)
 
 
@@ -177,7 +177,11 @@ def latest(work):
 
 def record(work,a):
     from decisions import Log
-    Log(work).guard(a.stage)
+    log=Log(work)
+    log.guard(a.stage)
+    if STAGES.index(a.stage)>=STAGES.index('plan') and (log.job.get('capability_check') or (work/'capabilities.json').exists()):
+        from capabilities import gate
+        gate(work,a.stage,log)
     require(filled(a.by) and filled(a.next), '须注明责任岗位和下一步')
     files = {}
     for name in a.files:
@@ -239,6 +243,11 @@ def _audit(work,row,num,draft,cache):
             log.bound_final()
     except ERROR as e:
         issues.append('协同暂停 '+str(e))
+    try:
+        from capabilities import gate
+        gate(work, 'review' if draft else 'assembly')
+    except ERROR as exc:
+        issues.append('适用范围、阶段实物或原件变化 '+str(exc))
     data={}
     for name in MODULES:
         try:
@@ -446,6 +455,11 @@ def main():
                     from decisions import Log
                     log=Log(work)
                     log.status()
+                    if (work/'signal.json').exists():
+                        from capabilities import load_plan, resume
+                        fail |= resume(work, load_plan(work))
+                    elif log.job.get('capability_check'):
+                        print('尚未生成整包派工。先核原件和技术起点，规划时须逐项评估能力。')
                     fail |= any(c['state']=='changed' for c in log.items.values())
                 if a.cmd=='audit':
                     if stale:
