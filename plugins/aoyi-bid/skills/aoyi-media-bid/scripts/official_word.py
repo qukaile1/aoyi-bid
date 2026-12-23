@@ -11,7 +11,8 @@ try:
     from docx import Document
     from docx.oxml import OxmlElement
     from docx.oxml.ns import qn
-    from docx.shared import Pt, Mm, RGBColor
+    from docx.shared import Pt, Mm, RGBColor, Twips
+    from docx.enum.table import WD_TABLE_ALIGNMENT, WD_CELL_VERTICAL_ALIGNMENT
     from docx.enum.style import WD_STYLE_TYPE
     from docx.enum.text import WD_ALIGN_PARAGRAPH as Align
 except ImportError:
@@ -136,6 +137,81 @@ def style_document(fonts=FONTS,header=None):
     d.core_properties.comments=''
     d.core_properties.last_modified_by=''
     return d
+
+
+# Each template contains column labels, relative widths and the number of compact key columns.
+BID_TABLES = {
+    'script': (('时段', '画面与动作', '旁白与同期声', '屏幕文字'), (26, 47, 49, 34), 1),
+    'shots': (('镜号', '时长', '景别与运镜', '画面与动作', '声音'), (18, 18, 36, 54, 30), 2),
+    'staff': (('岗位', '主要职责', '协作交接', '交付成果'), (31, 49, 42, 34), 1),
+}
+
+
+def add_bid_table(doc, kind, rows):
+    """在当前节末尾新建一张可编辑表。rows 按 BID_TABLES 列序提供数据，不含表头。"""
+    if kind not in BID_TABLES:
+        raise ValueError('请选择 script、shots 或 staff')
+    labels, weights, keys = BID_TABLES[kind]
+    data = []
+    for n, row in enumerate(rows, 1):
+        if not isinstance(row, (list, tuple)) or len(row) != len(labels):
+            raise ValueError(f'{kind} 第 {n} 行须按顺序提供 {len(labels)} 列')
+        values = tuple('' if v is None else str(v) for v in row)
+        if not any(v.strip() for v in values):
+            raise ValueError(f'{kind} 第 {n} 行为空')
+        data.append(values)
+    if not data:
+        raise ValueError('请提供表格内容')
+
+    sec = doc.sections[-1]
+    usable = sec.page_width - sec.left_margin - sec.right_margin - (sec.gutter or 0)
+    if usable <= 0:
+        raise ValueError('请核对纸张宽度和页边距')
+    total = round(usable / Twips(1))
+    widths = [round(total * w / sum(weights)) for w in weights]
+    widths[-1] += total - sum(widths)
+    table = doc.add_table(rows=0, cols=len(labels))
+    table.alignment = WD_TABLE_ALIGNMENT.CENTER
+    table.autofit = False
+    props = table._tbl.tblPr
+    setval(props, 'tblW', 'type', 'dxa').set(qn('w:w'), str(total))
+    borders = OxmlElement('w:tblBorders')
+    props.insert_element_before(borders, 'w:tblLayout', 'w:tblLook')
+    for edge in ('top', 'left', 'bottom', 'right', 'insideH', 'insideV'):
+        rule = setval(borders, edge, 'val', 'single')
+        rule.set(qn('w:sz'), '4')
+        rule.set(qn('w:color'), '000000')
+    margins = OxmlElement('w:tblCellMar')
+    props.insert_element_before(margins, 'w:tblLook')
+    for edge in ('top', 'left', 'bottom', 'right'):
+        setval(margins, edge, 'type', 'dxa').set(qn('w:w'), '68')
+    for column, width in zip(table.columns, widths):
+        column.width = Twips(width)
+
+    for i, values in enumerate([labels] + data):
+        row = table.add_row()
+        tr = row._tr.get_or_add_trPr()
+        setval(tr, 'cantSplit', 'val', 1)
+        if i == 0:
+            setval(tr, 'tblHeader', 'val', 1)
+        face = doc.styles['Heading 1' if i == 0 else 'Normal'].font.name or FONTS[2 if i == 0 else 1]
+        for j, cell in enumerate(row.cells):
+            cell.width = Twips(widths[j])
+            cell.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.CENTER
+            p = cell.paragraphs[0]
+            p.alignment = Align.CENTER if i == 0 or j < keys else Align.LEFT
+            pf = p.paragraph_format
+            pf.first_line_indent = pf.space_before = pf.space_after = Pt(0)
+            pf.keep_with_next = i == 0
+            pf.line_spacing = 1.1  # Proportional line height, no fixed row height.
+            setval(p._p.get_or_add_pPr(), 'snapToGrid', 'val', 0)
+            run = p.add_run(values[j])
+            run.font.name = face
+            setval(run._r.get_or_add_rPr(), 'rFonts', 'eastAsia', face)
+            run.font.size = Pt(16)
+            run.font.color.rgb = RGBColor(0, 0, 0)
+    return table
+
 
 def field_codes(p):
     # Word may split the instruction across several runs. PAGE is not PAGEREF.

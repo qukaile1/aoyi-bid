@@ -64,6 +64,42 @@ NO_CHART = re.compile(
 )
 
 
+# Table hints concern section copy only. They never authorise illustration or replace evidence.
+TABLE_TOPICS = {
+    "script": (r"(?<!分镜)(?<!分镜头)(?<!运维)(?<!测试)(?<!代码)(?<!自动化)(?<!应急)(?<!演练)脚本|解说词与画面|声画台本",
+               "按时段列画面与动作、旁白与同期声、屏幕文字。"),
+    "shots": (r"分镜(?:头)?|逐镜|镜头清单|镜号", "逐镜列镜号、时长、景别与运镜、画面与动作、声音。按镜号对应应交画面。"),
+    "staff": (r"(?:人员|团队|工作|岗位|项目组|成员|职责|摄制组)(?:职责|责任|任务)?分工|岗位职责|人员职责|岗位分配|职责分配|人员安排|职责划分",
+              "逐岗列岗位、主要职责、协作交接、交付成果。身份及资格另据原件。"),
+}
+NO_TABLE = re.compile(
+    r"(?:不得|禁止|不用|无需|不需(?:要)?|不含|不允许|不要求|不采用|不使用|不做|不要)(?:另行|绘制|制作|使用|用|采用|附|提交|任何|自制|以){0,3}(?:表格|图表|制表|列表)|"
+    r"纯文字|(?:仅|只)(?:需|限|允许)?(?:交|提交|提供|用|以)?(?:文字段落|连续文字|自然段|段落|纯文本)|"
+    r"(?:按|用|沿用|照填|采用|套用|填写)(?:照)?(?:指定|采购人|附件|规定|提供的|给定的){1,3}(?:原表|表式|表格|表单|模板)|指定原表|沿用原表|按原表|照填原表"
+)
+WRITTEN_FILM = r"分镜(?:头)?(?:脚本|明细|清单|表)|脚本表|文字分镜|镜头表|(?:仅|只)(?:要求|需|限)?(?:交|给|提供|提交|编制|编写|撰写)?(?:视频|短视频|拍摄|短片|宣传片|影片|动画|电影)脚本"
+
+
+def table_hints(task, text, limits=""):
+    """原表和章节交付边界优先。多个小节共用的条款不重复派表。"""
+    text = re.sub(r"\s+", "", text)
+    if task["task"] == "proof" or NO_TABLE.search(text) or NO_TABLE.search(limits):
+        return {}
+    result = {}
+    parts = re.split(r"[。；;，,、]|但(?:仍需|须|需)?", text)
+    for key, (pattern, detail) in TABLE_TOPICS.items():
+        if key == "script" and not re.search("影视|影片|电影|广告片|微剧|短剧|视频|短片|宣传片|纪录片|拍摄|动画|分镜|声画|编导|专题片", text) and task["task"] != "film":
+            continue
+        if re.search(r"(?:免交|不用|无需|不需要|不得|禁止|不提供|不提交|不含|不要求|不要|无须|不制作)(?:另交|另做|提供|提交|制作|编写|编制|撰写|短视频|视频|拍摄|短片|宣传片|文字|新的|原创){0,4}(?:" + pattern + ")", text + "；" + limits):
+            continue
+        for part in parts:
+            if not re.search(pattern, part) or re.search(r"(?:仅|只)(?:核对|审查|审阅|校对|检查)|(?:采购人|甲方)(?:已|负责)?提供|已提供|沿用既有|原件扫描|合同复印件", part):
+                continue
+            result[key] = detail
+            break
+    return result
+
+
 def pick(task, text, blocked, no_chart=False):
     """只主动判断本节实际承担的图种。共享要求和大章评分不替小节加作品。"""
     if task["task"] == "proof":
@@ -145,10 +181,19 @@ def pick(task, text, blocked, no_chart=False):
         )
     ):
         result.append("art")
+    # 明确的文字分镜表不单独触发制图，另要样帧、故事板或样片时保留。
+    frame_request = has("关键帧|样帧|故事板|画面分镜|分镜(?:头)?图|逐镜出图|配图|分镜画面")
+    written = not (clip or frame_request) and (
+        has(WRITTEN_FILM)
+        or re.search(r"(?:(?:采购人|甲方)(?:已|负责)?提供|已提供|(?:仅|只)(?:核对|审查|审阅|校对|检查)).{0,8}(?:脚本|分镜)", text)
+    )
     board = has(
         "分镜|故事板|关键帧|主题短视频|宣传片拍摄|短视频拍摄|视频拍摄|拍摄宣传片|宣传片创意|宣传片脚本|短片创意|拍摄方案分镜|电影脚本|拍摄脚本|短视频创作|动画脚本|视频脚本"
     )
-    if (board or ("film" in jobs and (clip or has("短片|宣传片|关键镜头")))) and not re.search(
+    needs_frames = board or has("样帧|分镜画面") or (
+        "film" in jobs and (clip or has("短片|宣传片|关键镜头"))
+    )
+    if not written and needs_frames and not re.search(
         "(?:无需|不需(?:要)?|不含|不涉及|禁止)(?:绘制|制作|提交|提供)?(?:视频)?分镜", text
     ):
         result.append("board")
@@ -185,6 +230,9 @@ def plan_visuals(plan, data):
             scope.extend([t["chapter"], t.get("best") or ""])
         scope.extend(plan["requirements"][k] for k in t["req"] if counts[k] == 1)
         text = "；".join(scope)
+        hints = table_hints(t, text, limits)
+        if hints:
+            t["tables"] = hints
         blocked = global_stop or re.search(
             FORBID,
             " ".join([text, t.get("best") or ""] + [plan["requirements"][k] for k in t["req"]]).replace(

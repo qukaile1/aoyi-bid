@@ -289,10 +289,55 @@ COPY_FLAGS = (
 )
 
 
+# 只识别底稿痕迹。采购强制的说明、资审凭证和项目履约质检均由人工按原文裁定。
+_EVIDENCE = (
+    r"(?:业绩(?:合同|材料|证明)?|合同(?:原件|编号|金额|(?:签订|签署)?日期|服务期限|附件|复印件|扫描件|签章页)?"
+    r"|签章页|验收证明|中标通知书|pastperformance|contract(?:number|value|copy)?|referenceproject)"
+)
+_PENDING = (
+    r"(?:(?:尚|仍|有)?(?:待|未|需进一步)(?:补充|人工|内部|再次|进一步|完成)?(?:核验|核查|核实|复核|确认|查证)"
+    r"|待核(?=$|[|】):。])|待补(?:证|件|齐|充)?|pendingverification|verificationpending|unverified|tobeverified|tbc)"
+    r"(?!后|完成后|通过后)"
+)
+_AWARD = r"(?:戛纳(?:国际)?(?:广告节|创意节|创意奖)|canneslions?|d&ad|(?:the)?oneshow|国际(?:广告)?创意奖)"
+_INTERNAL_FLAGS = (
+    ("业绩核验旁注，待办留在底稿，举例仅写有依据的合同服务与本项目需求的对应关系", re.compile(
+        rf"{_EVIDENCE}(?:的|信息|材料|状态|真实性|原件|复印件|扫描件|及附件|[:(,|、-]){{0,4}}{_PENDING}"
+        rf"|{_PENDING}(?:的|本|该|相关|同类|[:(,|、-]){{0,4}}{_EVIDENCE}"
+        # 常见表格独立状态格，避免把项目排期中的普通“待确认”当成业绩核验。
+        r"|(?:^|[|【(。;])(?:核验状态:|备注:)?(?:待核验|待核实|待补证|pendingverification|tobeverified)"
+        r"(?:事项|内容|信息|项)?(?=$|[|】):。])", re.I)),
+    ("编标过程旁注，区分撰稿自查与采购要求的履约质检", re.compile(
+        r"(?:编标|标书编制|投标文件编制|本稿|本标书|本投标文件|我的)(?:内部|的|过程)?"
+        r"(?:自检|自查|自审|复核记录|检查过程|核查记录|审稿记录)"
+        r"|作为(?:一名|一个)?(?:AI|人工智能)(?:助手|语言模型)"
+        r"|(?:AI|Codex|ChatGPT)(?:助手)?(?:已经?|正在)?(?:完成)?(?:自查|自检|自审|审稿|检查过程|复核过程)"
+        r"|(?:经(?:AI|Codex|ChatGPT)(?:检查|核查|复核|校对)|(?:AI|Codex|ChatGPT|编标)(?:检查|复核)(?:记录|结果|全文|本稿))"
+        r"|(?:(?<!自)我(?:已经?|刚刚?|将|会)?|经我)(?:对(?:本稿|全文|全稿|标书|投标文件)(?:进行了?)?)?"
+        r"(?:逐[条项段页句]|再次|仔细)?(?:检查|核对|复核|核查|校对|审阅|排查|验证)"
+        r"|(?:内部(?:试读|审稿|选稿|试稿)|编标(?:备注|提示|说明|记录)|模拟评审记录)"
+        r"|asanai(?:assistant|languagemodel)|(?:i(?:have|'ve|’ve)?|chatgpt|codex)(?:already)?"
+        r"(?:checked|reviewed|verified|proofread)(?:this|the)?(?:draft|bid|proposal|document|text)"
+        r"|(?:bid|proposal|draft|ai)self[-‐]?check", re.I)),
+    ("内部创意评审引用，选稿依据留在底稿，核对采购指定引用和必要获奖证明", re.compile(
+        rf"(?:参考(?:资料|文献|来源)?|来源|借鉴|参照|引自|评审视角|references?|sources?)[:《【(]{{0,3}}{_AWARD}"
+        rf"|{_AWARD}[^。!?;]{{0,24}}(?:评审|评委|评奖|评判|评选|评比|选稿|筛选|参赛指南|参赛手册"
+        r"|创意理念|创意方法|entry(?:kit|guide)|judging|jury|criteria)"
+        r"|(?:国际(?:广告)?创意奖|奖项)(?:评审视角|评审理念|选稿依据|筛选方法)", re.I)),
+)
+
+
+def internal_issues(key, loc, text):
+    for label, pattern in _INTERNAL_FLAGS:
+        for match in pattern.finditer(text):
+            yield f"{key} {loc} 字符{match.start()+1} {label}"
+
+
 def copy_issues(key, lines, extra):
     """按文件检查可提取正文。只给定位和改写方向，避免在记录中复述敏感句子。"""
     recent = deque(maxlen=3)
     for loc, text in lines:
+        yield from internal_issues(key, loc, text)
         for label, pattern in COPY_FLAGS:
             for match in pattern.finditer(text):
                 yield f"{key} {loc} 字符{match.start()+1} {label}，改写自拟文字或核对采购原文"
@@ -308,7 +353,9 @@ def copy_issues(key, lines, extra):
                         break
             recent.append((clean, where))
     for loc, text in list(extra) + [("文件名", Path(key).stem)]:
-        for match in _NOTE.finditer(compact(text)):
+        text = compact(text)
+        yield from internal_issues(key, loc, text)
+        for match in _NOTE.finditer(text):
             yield f"{key} {loc} 字符{match.start()+1} {_NOTE_LABEL}，复查图名与交付文字"
         if loc.startswith(("word/footnotes.xml ", "word/endnotes.xml ")) and text.strip():
             yield f"{key} {loc} 脚注或尾注，必要信息并入正文或核对采购原文"
@@ -479,12 +526,25 @@ def write(path, data, first):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("init", "seal", "check", "rhythm"))
+    parser.add_argument("action", choices=("init", "seal", "check", "rhythm", "copy"))
     parser.add_argument("record", type=Path)
     parser.add_argument("--package")
     parser.add_argument("--revision", type=int)
     args = parser.parse_args(argv)
     path = args.record
+    if args.action == "copy":
+        require(path.suffix.lower() in (".docx", ".md", ".txt", ".pdf") and not path.is_symlink(),
+                "请提供 DOCX、MD、TXT 或 PDF 成稿")
+        body, extra = extract(path)
+        lines = [(loc, compact(txt)) for loc, txt in body]
+        require(any(txt for _, txt in lines), path.name+" 无可提取正文，须另核原图")
+        issues = list(copy_issues(path.name, lines, extra))
+        if path.suffix.lower() == ".pdf":
+            issues.extend(f"{path.name} {loc} 无可提取文字，核图" for loc, txt in lines if not txt)
+        for issue in issues:
+            print(issue)
+        print(f"文案初筛提示 {len(issues)} 项。仅核可提取文字，须人工对照原文，不代替清单检查。")
+        return int(bool(issues))
     if args.action == "rhythm":
         require(path.suffix.lower() in (".docx", ".md", ".txt") and not path.is_symlink(),
                 "请提供可识别标题和段落的 DOCX、MD 或 TXT，不能用分页行数代替章节长度")

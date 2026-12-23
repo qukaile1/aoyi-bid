@@ -377,6 +377,12 @@ def packet(d, key, delta=False):
     header = ("package", "revision", "early", "fragment", "source")
     report = {k: d[k] for k in header}
     report["map_seal"] = d["seal"]
+    report["copy_scope"] = (
+        "只交本包方案、作品、承诺及必要证明。内部取材、评奖参考、试读和编标自查不得入稿。"
+        "履约质控、验收与规定披露照实保留。业绩只说明有据合同服务对应本包哪项工作，缺证单独反馈。"
+        "原表与格式限制优先。tables 提示可编辑 Word 表，详见 references/official.md。"
+        "同类明细可合并，正文不复述，不以表格代替应交画面。"
+    )
     if "start_mode" in d:
         report["start_mode"] = d["start_mode"]
     if "proposal" in d:

@@ -10,7 +10,7 @@ import shutil
 import sys
 import tempfile
 
-VERSION = '5.2.0'
+VERSION = '5.2.1'
 V52_FILES = {'references/schedule.md', 'scripts/changeover.py', 'references/creative.md'}
 V51_FILES = {'scripts/pages.py', 'references/select.md', 'references/workbench.md'}
 V501_FILES = {'scripts/svg_review.py','scripts/visuals.py','references/visuals.md'}
