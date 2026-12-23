@@ -37,7 +37,8 @@ class VisualScheduleTests(unittest.TestCase):
         for key in ("art", "demo"):
             self.assertEqual(rows[key]["method"], "imagegen")
             self.assertEqual(rows[key]["sections"], ["1.3"])
-            self.assertIn("Google Imagen", rows[key]["action"])
+            self.assertIn("Codex 内置生图", rows[key]["action"])
+            self.assertNotIn("Google Imagen", rows[key]["action"])
 
     def test_scheduling_with_no_new_creative(self):
         for text in ("传播节奏图", "内容日历", "项目路线图", "项目排期", "分钟级换场",

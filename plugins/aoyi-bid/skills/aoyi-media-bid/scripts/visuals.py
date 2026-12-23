@@ -6,20 +6,20 @@ from collections import Counter
 from workbench import inside, digest, require
 
 GUIDE = "references/visuals.md"
-IMAGEN = (
-    "重点创意、飞机稿、样机、关键帧与视觉 Demo 用 Google Imagen，先核接入和授权。"
-    "不可用时仅暂停相关画面，给出备选方案等人确认。禁用 SVG 拼画或转存替代，不得将内置 image_gen 冒称 Imagen。"
+BUILTIN_IMAGE = (
+    "重点创意、飞机稿、样机、关键帧与视觉 Demo 默认用 Codex 内置生图（image_gen）。核采购限制及素材授权后实际出图。"
+    "不可用时仅暂停相关画面，给出备选方案等人确认。禁用 SVG 拼画或转存替代，不擅自调用第三方服务。"
 )
 # 单项可以同时需要一幅画、一张图和一个可以运行的成果。
 ROUTES = {
-    "art": ("imagegen", IMAGEN + "获准后生成原创底图与载体样机，另排准确文字。"),
+    "art": ("imagegen", BUILTIN_IMAGE + "获准后生成原创底图与载体样机，另排准确文字。"),
     "board": (
         "imagegen",
-        IMAGEN + "逐镜出图，同一角色和场景沿用参考帧，按镜序核动作、光向和声画时码。",
+        BUILTIN_IMAGE + "按镜号交独立画面，角色和场景沿用参考帧，默认加一页九宫格概览。镜头数与关键帧数分别核实。",
     ),
     "demo": (
         "imagegen",
-        IMAGEN + "核代表画面和关键状态，实看界面文案、操作反馈与恢复。",
+        BUILTIN_IMAGE + "核代表画面和关键状态，实看界面文案、操作反馈与恢复。",
     ),
     "flow": ("svg", "编写可编辑 SVG。走完正常、退回、异常与恢复路径，核决策条件和箭头。"),
     "architecture": ("svg", "编写可编辑 SVG。核组织、系统或信号边界，注明连接方向和对象，分清主备。"),
@@ -49,7 +49,7 @@ SCHEDULE = re.compile(
     r"(?:投放|内容|运营|发布)日历|传播节奏图|排期(?:[表图]|泳道图)|进度(?:计划)?[图表]|里程碑(?:计划)?[图表]|"
     r"分钟级(?:时间轴|台本|换场|转场|切换|流程|排期)|(?:换场|转场|切换).{0,6}(?:时间轴|到分钟|分钟级)|"
     r"(?:编制|提交|制定|提供|安排|绘制|列出|编排|给出|制作|做).{0,10}(?:排期|进度计划|进度安排)(?!说明)|"
-    r"^(?:项目|活动|总体|整体|媒体|媒介|投放|制作|发布|拍摄|传播|内容|履约|实施|执行|工作|计划){0,4}(?:排期|进度计划|进度安排)$",
+    r"^(?:项目|活动|总体|整体|总|全案|全程|项目总|项目实施|实施总|媒体|媒介|投放|制作|发布|拍摄|传播|内容|履约|实施|执行|工作|计划){0,4}(?:排期|进度计划|进度安排)$",
     re.I,
 )
 SKIP_SCHEDULE = re.compile(
@@ -182,13 +182,13 @@ def pick(task, text, blocked, no_chart=False):
     ):
         result.append("art")
     # 明确的文字分镜表不单独触发制图，另要样帧、故事板或样片时保留。
-    frame_request = has("关键帧|样帧|故事板|画面分镜|分镜(?:头)?图|逐镜出图|配图|分镜画面")
+    frame_request = has("九宫格分镜|分镜九宫格|九帧分镜|关键帧|样帧|故事板|画面分镜|分镜(?:头)?图|逐镜出图|配图|分镜画面")
     written = not (clip or frame_request) and (
         has(WRITTEN_FILM)
         or re.search(r"(?:(?:采购人|甲方)(?:已|负责)?提供|已提供|(?:仅|只)(?:核对|审查|审阅|校对|检查)).{0,8}(?:脚本|分镜)", text)
     )
     board = has(
-        "分镜|故事板|关键帧|主题短视频|宣传片拍摄|短视频拍摄|视频拍摄|拍摄宣传片|宣传片创意|宣传片脚本|短片创意|拍摄方案分镜|电影脚本|拍摄脚本|短视频创作|动画脚本|视频脚本"
+        "分镜|故事板|关键帧|主题短视频|宣传片拍摄|短视频拍摄|视频拍摄|拍摄宣传片|宣传片创意|宣传片脚本|短片创意|拍摄方案分镜|九宫格故事板|电影脚本|拍摄脚本|短视频创作|动画脚本|视频脚本"
     )
     needs_frames = board or has("样帧|分镜画面") or (
         "film" in jobs and (clip or has("短片|宣传片|关键镜头"))
@@ -272,11 +272,30 @@ def plan_visuals(plan, data):
             if any(i["scope"] == "fixed" for i in t.get("interfaces", {}).values()):
                 require(not set(override) & {"demo", "prototype"}, "既定界面须先核实范围 " + pos)
             choices = override
+        from deliverables import assign
+        if NO_TABLE.search(text + limits):
+            require(not set(sub.get("also_show", [])) & {"script", "shots", "staff"},
+                    "本节表格受限，请按原表或指定格式编制 " + pos)
+        if "board" in choices and not NO_TABLE.search(text + limits):
+            t.setdefault("tables", {}).setdefault("shots", TABLE_TOPICS["shots"][1])
+        assign(t, text, choices, sub)
+        if re.search(r"(?:禁用|不使用|不采用|禁止|不得|无须|无需|不要求|不交|不需要)(?:提交|增加|制作|提供)?九宫格", limits):
+            t.get("outputs", {}).pop("grid", None)
+        if (re.search(r"(?:只|仅)(?:需|要求)?(?:提供|交|提交|做|制作|补|补充)?(?:一张|一页)?九宫格(?:分镜图|分镜|概览)",text)
+                and "grid" in t.get("outputs", {}) and not re.search(r"另(?:交|附|需)|逐镜原图|分镜头表|独立帧",text)):
+            # 限定为概览时不把一个单项委托升级成全片制作。
+            t["outputs"].pop("board", None)
+            t["outputs"].pop("shots", None)
+            t.get("tables", {}).pop("shots", None)
         if not choices:
             continue
         t["visuals"] = {}
         for key in choices:
             method, action = ROUTES[key]
+            if key == "board" and "grid" in t.get("outputs", {}) and "board" not in t["outputs"]:
+                action = BUILTIN_IMAGE + "按原件仅交一张九宫格概览，镜号和时码另排。"
+            elif key == "board" and "grid" not in t.get("outputs", {}):
+                action = BUILTIN_IMAGE + "按原件逐镜交付独立画面，核镜号和时码。"
             guide = "references/schedule.md" if key == "schedule" else GUIDE
             t["visuals"][key] = dict(method=method, action=action, guide=guide)
             row = summary.setdefault(key, dict(method=method, action=action, guide=guide, sections=[]))

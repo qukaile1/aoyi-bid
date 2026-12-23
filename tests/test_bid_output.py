@@ -58,3 +58,20 @@ class BidOutput(unittest.TestCase):
         ):
             with self.subTest(req=req):
                 self.assertNotIn("tables", build(heading, req, limits)["tasks"]["1.1"])
+
+    def test_checked_dispatch_carries_expected_outputs(self):
+        plan = build("视频脚本与主创意", "交分镜头表、九宫格分镜图和独立关键帧")
+        keys = {"board", "shots", "grid", "idea", "script"}
+        self.assertEqual(keys, set(p.packet(plan, "core")[0]["outputs"]["1.1"]))
+        self.assertEqual(keys, set(p.trace_template(plan, None)["sections"]["1.1"]["outputs"]))
+        self.assertNotIn("outputs", plan["tasks"]["1.3"])
+        restricted = build("分镜画面", "交逐镜原图", ["无需九宫格"])["tasks"]["1.1"]
+        self.assertEqual(set(restricted["outputs"]), {"board", "shots"})
+        self.assertNotIn("九宫格", restricted["visuals"]["board"]["action"])
+
+    def test_contact_sheet_only(self):
+        plan = build("分镜总览", "仅提供一张九宫格分镜图")
+        task = plan["tasks"]["1.1"]
+        self.assertEqual(set(task["outputs"]), {"grid"})
+        self.assertNotIn("shots", task.get("tables", {}))
+        self.assertIn("仅交", task["visuals"]["board"]["action"])

@@ -70,6 +70,8 @@ def main():
         if b"\r" in buf or b"/Users/" in buf or b"file://" in buf:
             raise SystemExit("Line endings or local paths in "+key)
         content[key]=buf
+    if number >= (5, 2, 2) and not {"scripts/deliverables.py", "references/deliverables.md"}.issubset(content):
+        raise SystemExit("Missing deliverables checks")
     if number >= (5, 2, 0) and not V52_REQUIRED.issubset(content):
         raise SystemExit("Missing scheduling or creative review files")
     if number >= (5, 1, 0) and not V5_REQUIRED.issubset(content):

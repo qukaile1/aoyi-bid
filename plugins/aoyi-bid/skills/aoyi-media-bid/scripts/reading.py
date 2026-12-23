@@ -73,10 +73,18 @@ def make(folder, plan, trace, volume, *, checked=None):
         for key, label in [("quote", "动作"), ("evidence", "验收")]:
             require(len(compact(item[key])) >= 6, "摘录须能唯一定位")
             matches = locate(content(file), item[key])
+            marker = "待复核 "
             if len(matches) != 1:
                 gaps.append(pos + " " + label + "匹配 " + str(len(matches)) + " 处，须重选原句或核跨页")
+            else:
+                first, last = matches[0]
+                missing = [str(n) for n in range(first, last + 1) if n not in valid[file]]
+                if missing:
+                    gaps.append(pos + " " + label + "原句未完整落到已核有效页 " + file
+                                + " 第" + "、".join(missing) + "页")
+                else:
+                    marker = ""
             links = "、".join(page_link(file, a, b) for a, b in matches[:4])
-            marker = "" if len(matches) == 1 else "待复核 "
             out.extend([label + "　" + marker + links + "　" + item[key], ""])
         proof = volume["chapters"][i]["subs"][j].get("evidence")
         nums, problem = evidence_pages(proof, sizes, valid)
@@ -84,6 +92,19 @@ def make(folder, plan, trace, volume, *, checked=None):
             gaps.append(pos + " 缺已核主证据页" + ("，" + problem if nums else ""))
         else:
             out.extend(["主证据　" + page_link(proof["file"], min(nums)) + "　物理页段 " + proof["pages"], ""])
+    if plan.get("output_rules") == 1 and any(t.get("outputs") for t in plan["tasks"].values()):
+        from deliverables import check as check_outputs
+        issues = check_outputs(folder, plan, trace, load(inside(folder, "manuscript.json")),
+                               load(inside(folder, "portfolio.json")), pages=content, valid=valid)
+        gaps.extend(issues)
+        if not issues:
+            out.extend(["## 成稿实物索引", ""])
+            for pos, t in plan["tasks"].items():
+                section = trace["sections"][pos]
+                for key, label in t.get("outputs", {}).items():
+                    obj = section["outputs"][key]
+                    out.append(pos+" "+label+"　"+page_link(section["file"],obj["page"]))
+            out.append("")
     out.extend(
         ["## 另核事项", ""]
         + (["- " + g for g in gaps] or ["原句均有唯一页位，仍须逐节试跳目录、标题和图件。"])

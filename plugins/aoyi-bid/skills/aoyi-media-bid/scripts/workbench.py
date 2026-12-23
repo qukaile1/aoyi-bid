@@ -132,7 +132,7 @@ def make_revision(base, row, number, reason, mode="B"):
     work.mkdir()
     (work/'records').mkdir()
     write(work/'job.json',dict(package=row['package'], revision=number, intake=row, reason=reason,
-                               created=stamp(),mode=mode,communication_check=True,delivery_check=True))
+                               created=stamp(),mode=mode,communication_check=True,delivery_check=True,output_check=True))
     print(row['package'],work.name,'协同模式',mode,reason)
 
 
@@ -256,6 +256,8 @@ def _audit(work,row,num,draft,cache):
             issues.append(name+' '+str(e))
     trace_required=load(inside(work,'job.json')).get('communication_check') or any(
             (work/name).exists() for name in ('signal.json','trace.json'))
+    if load(inside(work,'job.json')).get('output_check') and not trace_required:
+        issues.append('缺图表、创意与排期入稿核对所需的派工和追溯')
     if trace_required:
         try:
             args=['check',inside(work,'signal.json'),inside(work,'trace.json'),
@@ -268,6 +270,11 @@ def _audit(work,row,num,draft,cache):
                 from interfaces import match_portfolio
                 plan=load(args[1])
                 match_portfolio(plan, data.get('portfolio',{}))
+                if plan.get('output_rules') != 1:
+                    issues.append('旧版派工未核图表、创意和排期实物，请按本版重建本包派工及追溯')
+                elif draft:
+                    from deliverables import check as check_outputs
+                    issues.extend(check_outputs(work,plan,load(args[2]),data['manuscript'],data['portfolio']))
                 if (load(inside(work,'job.json')).get('delivery_check') or (work/'rehearsal.json').exists()) and any(
                         t['task']!='proof' for t in plan['tasks'].values()):
                     if not call('rehearsal','check',work):

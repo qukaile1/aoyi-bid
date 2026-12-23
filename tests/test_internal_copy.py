@@ -106,6 +106,74 @@ class InternalCopy(unittest.TestCase):
         record.write_text(json.dumps(data), encoding="utf-8")
         self.cmd("check", record)
 
+    def test_business_risk_in_combined_copy(self):
+        for text in ("无法验证。", "目前仍无法独立核验相关信息。", "人员履历暂未核实。",
+                     "资质证书真实性未能确认。", "社保证明暂缺。", "报价说明中的税率有待确认。",
+                     "授权委托书尚需补齐。", "金额请以盖章件为准。", "纳税材料不完整。",
+                     "尚未取得相应原件。", "This cannot be verified."):
+            with self.subTest(text=text):
+                hits = list(m.copy_issues("合册.docx", [("段1", m.compact(text))], []))
+                self.assertTrue(any("商务防御性措辞" in h for h in hits), hits)
+                self.assertNotIn(text, "\n".join(hits))
+
+    def test_commercial_mode_cells_notes_and_figure_metadata(self):
+        doc = self.root / "合册.docx"
+        namespace = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+        with ZipFile(doc, "w") as z:
+            z.writestr("word/document.xml",
+                       f'<w:document {namespace}><w:body><w:tbl><w:tr><w:tc><w:p>'
+                       '<w:r><w:t>尚需</w:t></w:r><w:r><w:t>补充</w:t></w:r>'
+                       '</w:p></w:tc></w:tr></w:tbl></w:body></w:document>')
+            z.writestr("word/footnotes.xml", f'<w:footnotes {namespace}><w:p><w:r>'
+                       '<w:t>暂无原件，暂未核对。</w:t></w:r></w:p></w:footnotes>')
+            z.writestr("word/endnotes.xml", f'<w:endnotes {namespace}><w:p><w:r>'
+                       '<w:t>无法查证。</w:t></w:r></w:p></w:endnotes>')
+            z.writestr("word/header1.xml", f'<w:hdr {namespace}><w:p><w:r>'
+                       '<docPr descr="本图由内置生图工具生成"/></w:r></w:p></w:hdr>')
+        before = doc.read_bytes()
+        output = self.cmd("copy", doc, "--commercial", expected=1)
+        self.assertRegex(output, "合册.docx 段1.*商务防御性措辞")
+        self.assertRegex(output, "word/footnotes.xml.*商务防御性措辞")
+        self.assertRegex(output, "word/endnotes.xml.*商务防御性措辞")
+        self.assertRegex(output, "word/header1.xml.*图文制作旁注")
+        self.assertNotIn("暂无原件", output)
+        self.assertEqual(before, doc.read_bytes())
+
+    def test_commercial_scope_exceptions(self):
+        doc = self.root / "合册.txt"
+        doc.write_text("待确认", encoding="utf-8")
+        self.cmd("copy", doc)
+        self.assertIn("商务防御性措辞", self.cmd("copy", "--commercial", doc, expected=1))
+        doc.write_text(
+            "验证码无法验证时，使用备用验证通道。\n"
+            "如验证码无法验证，转人工服务。\n"
+            "资格材料无法核验时，按规定启动原件查验。\n"
+            "采购文件原文：供应商未提供社保证明的，不予计分。\n"
+            "招标文件原文：证书无法验证。\n"
+            "未经授权不得发布。\n"
+            "未取得授权前不得使用个人肖像。\n"
+            "正式报价以报价一览表为准。\n"
+            "本报价不含清单外新增服务费用。\n"
+            "提交前由项目负责人核对交付范围和授权日期。", encoding="utf-8")
+        self.cmd("copy", doc, "--commercial")
+
+    def test_joint_check_business_docs_and_fixed_forms(self):
+        doc = self.root / "商务部分.txt"
+        doc.write_text("电台录音制作按分钟计费。\n待确认", encoding="utf-8")
+        record = self.root / "manuscript.json"
+        for fixed in (True, False):
+            data = m.template("demo", 1)
+            data.update(documents={doc.name: {}}, no_facts="无共享数值")
+            if fixed:
+                data["fixed_basis"] = "仅有采购人指定表单"
+            else:
+                data["anchors"] = [dict(file=doc.name, quote="电台录音制作", because="项目服务")]
+            record.write_text(json.dumps(data), encoding="utf-8")
+            self.cmd("seal", record)
+            output = self.cmd("check", record, expected=0 if fixed else 1)
+            self.assertEqual("商务防御性措辞" in output, not fixed)
+            self.assertNotIn("待确认", output)
+
     def test_pdf_and_scan_boundaries(self):
         with patch.object(m, "extract_pdf", return_value=(["AI 自查", ""], [])):
             out = self.cmd("copy", self.root/"稿.pdf", expected=1)

@@ -295,6 +295,7 @@ def build(data, source, mirror, early=False, fragment=False, investment=None, fo
         early=early,
         fragment=fragment,
         format=51,
+        output_rules=1,
         start_mode=start,
         outline=fingerprint(scope),
         section_basis=section_stamps(scope),
@@ -409,6 +410,11 @@ def packet(d, key, delta=False):
                 narrowed[k] = {**row, "sections": ids}
         return narrowed
 
+    if d.get("output_rules") == 1:
+        report["outputs"] = {pos: task["outputs"] for pos, task in scope.items() if task.get("outputs")}
+        report["handover"] = "按 references/deliverables.md 逐项核对 Word 实物、作品及同版 PDF 页位。缺件退回原节。"
+    else:
+        report["handover"] = "早期派工没有入稿清单，升级续编先按本版重建派工和追溯。"
     report["sample_choices"] = relevant(d.get("sample_choices", {}))
     report["assignments"] = relevant(d.get("assignments", {}))
     if core:
@@ -462,6 +468,7 @@ def trace_template(d, keys):
     require(len(set(ids)) == len(ids) and all(k in d["tasks"] for k in ids), "子项不存在或重复")
     needed = set(d["shared"]).union(*(d["tasks"][k]["refs"] for k in ids))
     require(not needed.intersection(d["gaps"]), "本次范围有取材缺口或冲突，先复核")
+    from deliverables import blanks
     return dict(
         package=d["package"],
         revision=d["revision"],
@@ -470,6 +477,7 @@ def trace_template(d, keys):
         sections={
             k: dict(
                 heading=d["tasks"][k]["heading"],
+                outputs=blanks(d["tasks"][k]),
                 **({"retain": ""} if "file" in d["tasks"][k].get("expand", {}) else {}),
                 use=[],
                 change="",

@@ -151,6 +151,11 @@ def snapshot(d,base,*,new_seal=False):
                 filetype(p)
         else:
             filetype(p)
+        if 'word_preview' in v:
+            preview = inside(base,v['word_preview'])
+            require(preview.suffix.lower() in {'.jpg','.jpeg','.png'}, '请登记实际 Word 入稿预览图')
+            filetype(preview)
+            bound[v['word_preview']] = digest(preview)
         film_plan(item,v,p)
         bind_sources(item,v,base,p,bound,filetype)
         series=item.get('series')

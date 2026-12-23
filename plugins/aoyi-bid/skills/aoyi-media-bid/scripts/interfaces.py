@@ -2,7 +2,7 @@
 
 import re
 
-from visuals import IMAGEN
+from visuals import BUILTIN_IMAGE
 
 SURFACE = re.compile(
     r"(?<![A-Za-z0-9])H[ -]?5(?![A-Za-z0-9])|小程序|交互(?:式)?(?:页面|界面|网页|原型|屏|大屏)|"
@@ -113,7 +113,7 @@ def route_interfaces(data, tasks, source):
         if fixed:
             item["action"] = "核对现有页面、跳转和交付凭据，沿用指定界面。"
         else:
-            item["action"] = IMAGEN + (
+            item["action"] = BUILTIN_IMAGE + (
                 "按原件与禁用限制处理同版关键屏，核入口、操作反馈、结果、失败恢复与纸面可读性。"
             )
             if source != "none":

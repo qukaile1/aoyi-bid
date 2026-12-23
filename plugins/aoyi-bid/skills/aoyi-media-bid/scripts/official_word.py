@@ -147,6 +147,35 @@ BID_TABLES = {
 }
 
 
+def _fixed_table(doc, weights, ruled=True):
+    """按当前节实际版心分配各列宽度，保留指定原表。"""
+    sec = doc.sections[-1]
+    usable = sec.page_width - sec.left_margin - sec.right_margin - (sec.gutter or 0)
+    if usable <= 0:
+        raise ValueError('请核对纸张宽度和页边距')
+    total = round(usable / Twips(1))
+    widths = [round(total * w / sum(weights)) for w in weights]
+    widths[-1] += total - sum(widths)
+    table = doc.add_table(rows=0, cols=len(weights))
+    table.alignment = WD_TABLE_ALIGNMENT.CENTER
+    table.autofit = False
+    props = table._tbl.tblPr
+    setval(props, 'tblW', 'type', 'dxa').set(qn('w:w'), str(total))
+    borders = OxmlElement('w:tblBorders')
+    props.insert_element_before(borders, 'w:tblLayout', 'w:tblLook')
+    for edge in ('top', 'left', 'bottom', 'right', 'insideH', 'insideV'):
+        rule = setval(borders, edge, 'val', 'single' if ruled else 'nil')
+        rule.set(qn('w:sz'), '4')
+        rule.set(qn('w:color'), '000000')
+    margins = OxmlElement('w:tblCellMar')
+    props.insert_element_before(margins, 'w:tblLook')
+    for edge in ('top', 'left', 'bottom', 'right'):
+        setval(margins, edge, 'type', 'dxa').set(qn('w:w'), '68')
+    for column, width in zip(table.columns, widths):
+        column.width = Twips(width)
+    return table, widths
+
+
 def add_bid_table(doc, kind, rows):
     """在当前节末尾新建一张可编辑表。rows 按 BID_TABLES 列序提供数据，不含表头。"""
     if kind not in BID_TABLES:
@@ -163,31 +192,7 @@ def add_bid_table(doc, kind, rows):
     if not data:
         raise ValueError('请提供表格内容')
 
-    sec = doc.sections[-1]
-    usable = sec.page_width - sec.left_margin - sec.right_margin - (sec.gutter or 0)
-    if usable <= 0:
-        raise ValueError('请核对纸张宽度和页边距')
-    total = round(usable / Twips(1))
-    widths = [round(total * w / sum(weights)) for w in weights]
-    widths[-1] += total - sum(widths)
-    table = doc.add_table(rows=0, cols=len(labels))
-    table.alignment = WD_TABLE_ALIGNMENT.CENTER
-    table.autofit = False
-    props = table._tbl.tblPr
-    setval(props, 'tblW', 'type', 'dxa').set(qn('w:w'), str(total))
-    borders = OxmlElement('w:tblBorders')
-    props.insert_element_before(borders, 'w:tblLayout', 'w:tblLook')
-    for edge in ('top', 'left', 'bottom', 'right', 'insideH', 'insideV'):
-        rule = setval(borders, edge, 'val', 'single')
-        rule.set(qn('w:sz'), '4')
-        rule.set(qn('w:color'), '000000')
-    margins = OxmlElement('w:tblCellMar')
-    props.insert_element_before(margins, 'w:tblLook')
-    for edge in ('top', 'left', 'bottom', 'right'):
-        setval(margins, edge, 'type', 'dxa').set(qn('w:w'), '68')
-    for column, width in zip(table.columns, widths):
-        column.width = Twips(width)
-
+    table, widths = _fixed_table(doc, weights)
     for i, values in enumerate([labels] + data):
         row = table.add_row()
         tr = row._tr.get_or_add_trPr()
@@ -210,6 +215,132 @@ def add_bid_table(doc, kind, rows):
             setval(run._r.get_or_add_rPr(), 'rFonts', 'eastAsia', face)
             run.font.size = Pt(16)
             run.font.color.rgb = RGBColor(0, 0, 0)
+    return table
+
+
+def _storyboard_image(source, i, sheet=False):
+    """读取并核像素，嵌入时仍用原文件。"""
+    import hashlib
+    from io import BytesIO
+    try:
+        from PIL import Image
+    except ImportError as exc:
+        raise RuntimeError('九宫格排版须安装 Pillow 以核对原图') from exc
+    try:
+        raw = source.getvalue() if isinstance(source, BytesIO) else Path(source).read_bytes()
+        with Image.open(BytesIO(raw)) as img:
+            if img.format not in (('PNG',) if sheet else ('PNG', 'JPEG')) or getattr(img, 'is_animated', False):
+                raise ValueError('需要静态 PNG 或 JPEG')
+            if img.getexif().get(274, 1) != 1:
+                raise ValueError('请提供已校正方向的原图')
+            pixels = img.convert('RGBA')
+            if not pixels.getbbox():
+                raise ValueError('图片完全透明')
+            key = (img.size, hashlib.sha256(pixels.tobytes()).digest())
+    except (TypeError, OSError, ValueError, Image.DecompressionBombError) as exc:
+        raise ValueError(f'第 {i} 帧原图不可用，请核对图片格式、方向和内容') from exc
+    return raw, pixels.size, key
+
+
+def _storyboard_items(frames, sheet=False):
+    """先核九帧再写入。像素去重不能取代导演对镜头连续性的判断。"""
+    import math
+
+    seen = set()
+    frames = list(frames)
+    if len(frames) != 9:
+        raise ValueError('九宫格须有 9 个画面及对应时点，不重复占位')
+    prepared = []
+    last = -1
+    for i, frame in enumerate(frames, 1):
+        if not isinstance(frame, (tuple, list)) or len(frame) != (2 if sheet else 3):
+            raise ValueError(f'第 {i} 帧须提供镜号、时间（秒），独立帧另附原图')
+        shot, seconds = frame[:2]
+        if type(shot) is int:
+            shot = f'{shot:02d}'
+        if not isinstance(shot, str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9.-]{0,4}', shot):
+            raise ValueError(f'第 {i} 帧请用短镜号')
+        if type(seconds) not in (int, float) or not math.isfinite(seconds) or seconds < 0:
+            raise ValueError(f'第 {i} 帧时间须为非负秒数')
+        ms = round(seconds * 1000)
+        if ms <= last:
+            raise ValueError(f'第 {i} 帧时码须按毫秒递增')
+        last = ms
+        minutes, rest = divmod(ms, 60000)
+        stamp = f'{minutes:02d}:{rest//1000:02d}.{rest%1000:03d}'.rstrip('0').rstrip('.')
+        if sheet:
+            prepared.append((shot, stamp))
+        else:
+            raw, size, key = _storyboard_image(frame[2], i)
+            if key in seen:
+                raise ValueError(f'第 {i} 帧画面重复')
+            seen.add(key)
+            prepared.append((shot, stamp, raw, size))
+    return prepared
+
+
+def add_storyboard_grid(doc, frames):
+    """在当前节追加 3×3 分镜总览，按行给出九组 (镜号, 秒数, PNG/JPEG 路径或 BytesIO)。
+    同一镜号可对应不同时点。可在调用前加独立标题并设置段前分页。
+    """
+    return _storyboard_table(doc, _storyboard_items(frames))
+
+
+def add_storyboard_sheet(doc, labels, image):
+    """对单张已确认等分的 3×3 PNG 开九个分镜视窗。labels 为九组 (镜号, 秒数)。
+    仅供概念总览，不可将一张图登记成九张独立原图。
+    """
+    labels = _storyboard_items(labels, sheet=True)
+    raw, size, _ = _storyboard_image(image, 1, sheet=True)
+    if min(size) < 3:
+        raise ValueError('原图过小，不能分为九格')
+    items = [(shot, stamp, raw, size) for shot, stamp in labels]
+    return _storyboard_table(doc, items, sheet=True)
+
+
+def _storyboard_table(doc, items, sheet=False):
+    from io import BytesIO
+
+    sec = doc.sections[-1]
+    width = sec.page_width - sec.left_margin - sec.right_margin - (sec.gutter or 0)
+    height = sec.page_height - sec.top_margin - sec.bottom_margin
+    # 每行留给镜号、时码和内边距，页首留独立标题和一行导语。
+    # 预留文字网格和表格内距，兼容导出时首列额外的字距。
+    max_width = width // 3 - Mm(9)
+    max_height = (height - Mm(72)) // 3
+    if min(max_width, max_height) <= 0:
+        raise ValueError('请核对九宫格所在节的版心')
+    table, widths = _fixed_table(doc, (1, 1, 1), ruled=False)
+    for i in range(3):
+        row = table.add_row()
+        setval(row._tr.get_or_add_trPr(), 'cantSplit', 'val', 1)
+        for j, cell in enumerate(row.cells):
+            shot, stamp, raw, (w, h) = items[i * 3 + j]
+            cell.width = Twips(widths[j])
+            cell.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.CENTER
+            image, caption = cell.paragraphs[0], cell.add_paragraph()
+            for p in (image, caption):
+                p.alignment = Align.CENTER
+                pf = p.paragraph_format
+                pf.first_line_indent = pf.space_before = pf.space_after = Pt(0)
+                pf.line_spacing = 1.0
+                pf.keep_together = True
+                pf.keep_with_next = p is image or i < 2
+                setval(p._p.get_or_add_pPr(), 'snapToGrid', 'val', 0)
+            scale = min(max_width / w, max_height / h)
+            picture = image.add_run().add_picture(BytesIO(raw), width=round(w * scale), height=round(h * scale))
+            if sheet:
+                # DrawingML 用千分之一百分点，四边各向内收 0.15%，剔除拼缝。
+                cut = (150, 33483, 66817)
+                rect = OxmlElement('a:srcRect')
+                for side, inset in zip('ltrb', (cut[j], cut[i], cut[2 - j], cut[2 - i])):
+                    rect.set(side, str(inset))
+                fill = picture._inline.xpath('.//pic:blipFill')[0]
+                fill.insert(fill.index(fill.find(qn('a:blip'))) + 1, rect)
+            for value in (shot, ' ', stamp):
+                r = caption.add_run(value)
+                r.font.size = Pt(16)
+                r.font.color.rgb = RGBColor(0, 0, 0)
     return table
 
 

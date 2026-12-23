@@ -39,6 +39,18 @@ def check_plan(data):
     require(number(total), "technical_total 应为非负数")
     req = array(data, "requirements", "本包")
     require(all(filled(r) for r in req) and len(req) == len(set(req)), "需求编号为空或重复")
+    # 整包先对照原文登记表，避免只对已派写的编号做闭环检查。
+    if "requirement_text" in data and data.get("scope") != "sample":
+        originals = data["requirement_text"]
+        require(isinstance(originals, dict) and all(filled(k) for k in originals),
+                "requirement_text 应按非空需求编号登记原文")
+        omitted = sorted(originals.keys() - set(req))
+        absent = sorted(set(req) - originals.keys())
+        empty = sorted(k for k, value in originals.items() if not filled(value))
+        issues = [label + "、".join(ids) for label, ids in (
+            ("原文未列入需求清单 ", omitted), ("需求缺原文编号 ", absent),
+            ("需求原文为空 ", empty)) if ids]
+        require(not issues, "；".join(issues))
     missing, points, pages, subs = set(req), [], 0, []
     chapters = array(data, "chapters", "本包")
     locked = array(data, "locked_outline", "原件核定目录")

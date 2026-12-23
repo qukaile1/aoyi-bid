@@ -257,7 +257,8 @@ def shared(data, paths, texts):
 
 # 限定短语或显式注记。单独的否定词、应急条件、合同依据、图名不触发。
 # 只定位制作旁注，避免拦截项目本身的智能交互、功能说明和验收要求。
-_TOOL = r"(?:人工智能|生成式人工智能|AIGC|AI|Imagen(?:[0-9.]+)?|Midjourney|DALL[-·]?E(?:[0-9]+)?|ChatGPT)"
+_TOOL = (r"(?:人工智能|生成式人工智能|AIGC|AI|Imagen(?:[0-9.]+)?|Midjourney|DALL[-·]?E(?:[0-9]+)?|ChatGPT"
+         r"|(?:内置|内建)(?:AI|图像生成|图片生成|生图|绘图)(?:工具|功能|模型)?|image[_-]?gen|gpt-image-\d+(?:\.\d+)?)")
 _ART = r"(?:插画|插图|图像|图片|配图|手绘|绘图|绘画|画面|图示|效果图|示意图|概念图|主视觉|渲染图|海报|分镜|图稿|创作|制图|设计稿|制作|绘制|渲染|生成图)"
 _NOTE = re.compile(
     rf"[(【\[](?!(?:AI|人工智能)[)】\]])(?:(?:本图|此图|图像|插图|图片|画面|配图|插画|图源|来源)[:为]?)?(?:由|使用|采用|借助)?{_TOOL}"
@@ -327,17 +328,61 @@ _INTERNAL_FLAGS = (
 )
 
 
-def internal_issues(key, loc, text):
+# 合册也查明确的核验免责。商务分册另查无字段名的独立单元格。
+_BUSINESS = re.compile(
+    r"商务|资信|资质|资格|执照|证书|许可证|业绩|合同|人员|社保|职称|学历|履历|简历|任职|"
+    r"授权|委托书|法定代表人|报价|单价|总价|税率|税费|金额|财务|审计|纳税|信用|承诺函|"
+    r"保证金|有效期|证明|附件|公章|签章|原件|复印件|投标人|投标单位|供应商|商务偏离|投标函")
+_BUSINESS_NOTE = re.compile(
+    r"(?P<direct>(?:无法|不能|未能|没法|难以|尚未能)(?:自行|独立|直接|在线|完全|进一步|予以|进行|有效|逐项){0,3}"
+    r"(?:核验|验证|核实|确认|证实|核查|查证|判断真伪|保证(?:其)?真实性)"
+    r"|(?:未能|暂未|尚未|没有)(?:获取|取得|收到|查到|找到|提供|见到)(?:相应|相关|有效|完整|任何|该项|该|上述|支持性){0,3}"
+    r"(?:材料|资料|原件|证明|凭证|文件|扫描件|复印件|授权书)"
+    r"|(?:仅据|仅根据|仅依照|仅凭)(?:用户|现有|已提供|目前|所附|所给){1,3}(?:材料|资料|附件|信息)"
+    r"|(?:请以|最终以)(?:实际提供的?|最终提交的?|正式提交的?|实际签署的?)?(?:原件|证明材料|盖章件|实际报价)为准"
+    r"|(?:cannotbeverified|unabletoverify|couldnotbeverified))"
+    r"|(?P<conditional>(?:尚未|暂未|仍未|未曾|未经|未|有待|仍需|尚需|待|需进一步|请自行|请另行)"
+    r"(?:进一步|单独|另行|人工|内部|补充|最终)?(?:确认|核对|核实|核验|验证|核查|查证|补充|补交|复核|补齐|完善)"
+    r"|待定|待补|待核|暂缺|待填写|未提供|未取得|未见(?:相关)?(?:证明|证据|材料|原件)|无从查证|"
+    r"(?:资料|材料|依据|证明|信息)(?:暂缺|不足|不全|不完整|缺失)|"
+    r"(?:以|请以)(?:后续|最终|实际)(?:提供|提交|补充|确认)(?:的材料|的资料|的文件)?为准)", re.I)
+_QUOTED_OR_OPERATIONAL = re.compile(
+    r"(?:采购|招标|磋商|谈判|询价|响应)(?:方|人|文件|条款|文件要求)?(?:原文|原句|规定原文|明确规定|规定[:“]|要求[:“])"
+    r"|规定原文|指定原文|原文[:“]|验证码|短信码|校验码|票码|扫码|人脸识别|登录失败|网络故障|接口异常|"
+    r"应急处置|账号异常|校验失败|验签失败|不予计分|不得分|无效投标|视为无效|不予受理|"
+    r"未(?:取得|获得|经)(?:[^,。;!?]{0,12})?(?:授权|许可|同意|批准)(?:前|时|不得|严禁|不予)|"
+    r"(?:无法|未能|不能|未|未经)(?:核验|验证|核实|确认|提供|取得|复核)(?:通过)?(?:时|后|前|的[,，]|则|不[得予])")
+
+
+def business_issues(key, loc, text, commercial):
+    for sentence in re.finditer(r"[^。!?;]+", text):
+        part = sentence[0]
+        match = _BUSINESS_NOTE.search(part)
+        if not match or _QUOTED_OR_OPERATIONAL.search(part):
+            continue
+        if not (match["direct"] or commercial or _BUSINESS.search(part)):
+            continue
+        # 已命中的业绩旁注沿用一个复核编号。
+        if not match["direct"] and _INTERNAL_FLAGS[0][1].search(part):
+            continue
+        offset = sentence.start() + match.start() + 1
+        yield (f"{key} {loc} 字符{offset} 商务防御性措辞，核对自拟文字与证据，"
+               "保留指定原文、真实偏离及必要披露")
+
+
+def internal_issues(key, loc, text, commercial=False):
+    yield from business_issues(key, loc, text, commercial)
     for label, pattern in _INTERNAL_FLAGS:
         for match in pattern.finditer(text):
             yield f"{key} {loc} 字符{match.start()+1} {label}"
 
 
-def copy_issues(key, lines, extra):
+def copy_issues(key, lines, extra, *, commercial=False):
     """按文件检查可提取正文。只给定位和改写方向，避免在记录中复述敏感句子。"""
+    commercial = commercial or bool(_BUSINESS.search(compact(Path(key).stem)))
     recent = deque(maxlen=3)
     for loc, text in lines:
-        yield from internal_issues(key, loc, text)
+        yield from internal_issues(key, loc, text, commercial)
         for label, pattern in COPY_FLAGS:
             for match in pattern.finditer(text):
                 yield f"{key} {loc} 字符{match.start()+1} {label}，改写自拟文字或核对采购原文"
@@ -354,7 +399,7 @@ def copy_issues(key, lines, extra):
             recent.append((clean, where))
     for loc, text in list(extra) + [("文件名", Path(key).stem)]:
         text = compact(text)
-        yield from internal_issues(key, loc, text)
+        yield from internal_issues(key, loc, text, commercial)
         for match in _NOTE.finditer(text):
             yield f"{key} {loc} 字符{match.start()+1} {_NOTE_LABEL}，复查图名与交付文字"
         if loc.startswith(("word/footnotes.xml ", "word/endnotes.xml ")) and text.strip():
@@ -530,7 +575,10 @@ def main(argv=None):
     parser.add_argument("record", type=Path)
     parser.add_argument("--package")
     parser.add_argument("--revision", type=int)
+    parser.add_argument("--commercial", action="store_true", help="copy 时加强商务自拟文案、表格和附注筛查")
     args = parser.parse_args(argv)
+    if args.commercial and args.action != "copy":
+        parser.error("--commercial 仅用于 copy，联合检查按文案和分册名识别")
     path = args.record
     if args.action == "copy":
         require(path.suffix.lower() in (".docx", ".md", ".txt", ".pdf") and not path.is_symlink(),
@@ -538,7 +586,7 @@ def main(argv=None):
         body, extra = extract(path)
         lines = [(loc, compact(txt)) for loc, txt in body]
         require(any(txt for _, txt in lines), path.name+" 无可提取正文，须另核原图")
-        issues = list(copy_issues(path.name, lines, extra))
+        issues = list(copy_issues(path.name, lines, extra, commercial=args.commercial))
         if path.suffix.lower() == ".pdf":
             issues.extend(f"{path.name} {loc} 无可提取文字，核图" for loc, txt in lines if not txt)
         for issue in issues:
