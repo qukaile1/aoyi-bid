@@ -100,6 +100,41 @@ def table_hints(task, text, limits=""):
     return result
 
 
+def film_boundary(text, *, shared=False):
+    """区分制作、素材加工与非影视委托。只有明确的范围限定才能压住同节的片名。"""
+    text = re.sub(r"\s+", "", text)
+    if re.search(r"(?:只|仅)(?:需|负责|做|进行)?(?:对.{0,10})?(?:剪辑|剪制|重剪|混剪|试剪|剪现有|剪已有)"
+                 r"|(?:现有|已有|既有|原有)(?:视频)?素材.{0,4}(?:剪辑|重剪|混剪|试剪)"
+                 r"|(?:剪辑|混剪|试剪)(?:现有|已有|既有|原有)(?:视频)?素材", text):
+        if not re.search(r"原创拍摄|另行拍摄|另拍|另制|自行拍摄|并拍摄", text):
+            return "edit"
+    if re.search(r"另(?:交|需|做|制|制作|提供|提交)(?:一条|一份)?(?:原创)?(?:样片|拍摄脚本|视频脚本|分镜)", text):
+        return ""
+    if re.search(r"(?:只|仅|单独)(?:需要|需|要|负责|做|进行|提供|提交|要求|交|出|制作|设计|绘制|补){0,3}"
+                 r"(?:一张|1张|单张|一幅)?(?:原片|宣传片|视频|样片|影片|电影|短片)?(?:的)?"
+                 r"(?:关键帧|静帧|单帧|配图|图片|图文|静态图|一张图)"
+                 r"|(?:一张|1张|单张)(?:关键帧|样帧|静帧)(?:[；。]|$)"
+                 r"|(?:宣传片|样片|影片|视频)(?:封面|截图|海报)(?:设计|一张)?(?:[；。]|$)", text):
+        return "still"
+    if re.search(r"无(?:影视|视频|影片)需求|(?:不涉及|不含|无需)(?:影视|视频)(?:创作|制作)?(?:[；。，]|$)"
+                 r"|(?:仅|只)(?:负责|需|做)?(?:采购|购买|采买)(?:媒体|媒介|广告|版位|时段)"
+                 r"|(?:采购|购买|采买).{0,8}(?:播放|播出|投放)(?:时段|版位|位)"
+                 r"|(?:成片|宣传片|视频)(?:开展)?(?:投放|监播|刊播)(?:方案|计划)?(?:[；。]|$)"
+                 r"|(?:按期|按时|按计划|按排期)(?:投放|播出|播放)(?:成片|宣传片|视频)", text):
+        return "fixed"
+    if (re.search(r"字幕翻译|翻译.{0,8}(?:视频|影片|成片|字幕)|转码|译制|格式转换"
+                  r"|历史业绩|过往作品|样片.{0,4}业绩|影片报价|宣传片报价"
+                  r"|可播放的?交互原型(?!演示片)"
+                  r"|(?:审核|审查|校对|核验|只审|仅审)(?:已有|现有|既有)?(?:样片|宣传片|脚本|视频)", text)
+            and not re.search(r"原创|策划|撰写|新拍|创作|拍摄制作|编写|导演阐述|另交样片|另制", text)):
+        return "fixed"
+    if (not shared and re.search(r"分工|岗位职责|团队职责|排期表|进度表|交接安排|人员安排", text)
+            and not re.search(r"样片|分镜|脚本|导演稿|导演阐述|多镜头|创意|逐镜|另制|另附"
+                              r"|(?:短片|宣传片|影片|视频|拍摄方案)(?:与|并|和|及|、|，)", text)):
+        return "logistics"
+    return ""
+
+
 def pick(task, text, blocked, no_chart=False):
     """只主动判断本节实际承担的图种。共享要求和大章评分不替小节加作品。"""
     if task["task"] == "proof":
@@ -137,8 +172,18 @@ def pick(task, text, blocked, no_chart=False):
         "真实(?:交付|项目|案例|后台|运行|系统|平台)?截图|实机截图|真实照片|历史照片|过往作品|实拍原片|原件扫描|授权书原件|现有系统演示|既有系统演示|上线截图"
     ):
         result.append("original")
+    film = task.get("footage_scope") or film_boundary(text)
+    # “样片脚本”是文稿。否定样片不能取消同节另行委托的拍摄或分镜工作。
+    clip_words = r"样片(?!脚本|文案)|成片交付|交付成片|可播放|视频demo|动态分镜|动态样稿|动画demo|视频小样|试拍片|试剪片"
+    if film == "edit":
+        clip_words += r"|(?:提供|提交|输出|交)成片"
+    # Conditional production is a future choice. A separate explicit tender requirement still applies.
+    future = r"(?:确认|定稿|批准|同意|通过)(?:之后|以后|后|再).{0,18}(?:样片|试拍|动画|预演|成片)"
+    clip = any(not re.search(future,bit) and re.search(clip_words, bit, re.I)
+               and not re.search(r"(?:" + OFF + r"|不制作|不交|不提交|不拍)(?:" + clip_words + ")", bit, re.I)
+               for bit in bits)
     if task.get("footage_scope") or task["mode"] == "execute":
-        if task.get("footage_scope") == "edit" and has("样片|成片|视频demo|试剪片"):
+        if film == "edit" and clip:
             result.append("clip")
         return result
 
@@ -157,7 +202,7 @@ def pick(task, text, blocked, no_chart=False):
         )
     ):
         result.append("prototype")
-    clip = has("样片|成片交付|可播放|视频demo|动态分镜|动态样稿|动画demo|视频小样|试拍片")
+    clip = film in ("", "edit") and clip
     if clip and not text_only and not existing:
         result.append("clip")
     if (
@@ -193,7 +238,9 @@ def pick(task, text, blocked, no_chart=False):
     needs_frames = board or has("样帧|分镜画面") or (
         "film" in jobs and (clip or has("短片|宣传片|关键镜头"))
     )
-    if not written and needs_frames and not re.search(
+    if not clip and not frame_request and not board and re.search(r"(?:仅|只|先).{0,6}(?:看|交|做|出|提供)(?:导演稿|脚本|文字方案)",text):
+        needs_frames=False
+    if not film and not written and needs_frames and not re.search(
         "(?:无需|不需(?:要)?|不含|不涉及|禁止)(?:绘制|制作|提交|提供)?(?:视频)?分镜", text
     ):
         result.append("board")
@@ -308,7 +355,8 @@ def plan_visuals(plan, data):
         for topic in TABLE_TOPICS:
             if topic in inferred:
                 hints.setdefault(topic, TABLE_TOPICS[topic][1])
-        if placement:
+        boundary = film_boundary(text) or film_boundary(restricted, shared=True)
+        if placement or boundary:
             hints.pop("script", None)
             hints.pop("shots", None)
         for field in ("tables", "visuals", "routing_basis"):
@@ -333,6 +381,8 @@ def plan_visuals(plan, data):
         no_creation = review or placement or FORBID_CREATION.search(context)
         no_art = blocked or global_text_only or re.search(NOART, restricted) or no_creation
         choices = pick(t, text, no_art, no_chart)
+        if boundary:
+            choices = [k for k in choices if k != "board" and (k != "clip" or boundary == "edit")]
         if review:
             choices = [key for key in choices if key == "original"]
         elif no_creation:
@@ -361,6 +411,9 @@ def plan_visuals(plan, data):
                 require(set(override) <= {"original"}, "仅复核任务不得追加制作 " + pos)
             if no_creation:
                 require(not set(override) & {"clip", "model", "prototype"}, "本节未委托创作 " + pos)
+            if boundary:
+                require("board" not in override and ("clip" not in override or boundary == "edit"),
+                        "本节影视创作范围受限 " + pos)
             if no_art or t["mode"] == "execute" or t.get("footage_scope") or re.search(NOART, text):
                 require(not set(override) & {"art", "board", "demo"}, "当前范围不允许新增生成图 " + pos)
             if any(i["scope"] == "design" for i in t.get("interfaces", {}).values()) and "demo" in choices:

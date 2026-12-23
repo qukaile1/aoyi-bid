@@ -14,6 +14,7 @@ CATALOG = {
     "creative": _entry("创意比稿与飞机稿", "创意组", "art", "creative"),
     "scoring": _entry("评分办法拆解与逐项应答", "总编", "plan", "scoring"),
     "sample": _entry("代表样章与样件", "总编", "draft", "deliverables"),
+    "director": _entry("影视导演与创意预演", "导演", "draft", "director"),
     "idea": _entry("主创意与场景落地", "策划", "bulk", "creative"),
     "art": _entry("主视觉与创意实图", "美术指导", "bulk", "art-direction"),
     "mockup": _entry("跨载体应用与场景样机", "美术指导", "bulk", "art-direction"),
@@ -61,7 +62,7 @@ _WHOLE = {
     "official": "按本包指定格式和分册要求核可编辑源件及渲染结果。",
     "volume": "按最终渲染实核有效页，采购限页优先，内部下限单列。",
 }
-_CREATIVE = {"strategy", "creative", "creative_review", "idea", "art", "mockup", "model",
+_CREATIVE = {"strategy", "creative", "creative_review", "idea", "art", "mockup", "model", "director",
              "script", "shots", "board", "grid", "demo", "prototype"}
 _UNCLEAR = re.compile(r"待(?:定|明确|确认|澄清|商议)|尚未(?:明确|确定)|另行商定|是否(?:需要|提交|另交|制作|提供)")
 _SCOPE = {
@@ -81,9 +82,37 @@ _SCOPE = {
 _NEG = r"(?:不需(?:要)?|无须|无需|不含|不提供|不要求|免交|不交|禁止|不得|不做|不用)(?:另行|额外|提供|另交|制作|提交|绘制|设计|附){0,3}"
 
 
+_DIRECTING = re.compile(
+    r"导演(?:稿|方案|阐述|创意|构思)|(?:创意|动态|影视)预演|拉片|参考片分析|参考视频.{0,6}(?:改编|创作)|"
+    r"分镜|故事板|逐镜|多镜头|[一二三四五六七八九十\d]+镜[一二三四五六七八九十\d]+帧|声画台本|运镜|"
+    r"(?:动画|视频|短片|影片|宣传片|拍摄|影视|电影)(?:脚本|写创意|编导创意)|"
+    r"(?:原创|制作|拍摄|策划|创作|设计|创意).{0,9}(?:影视|短片|宣传片|专题片|形象片|纪录片|短剧|动画|视频)|"
+    r"(?:影视|宣传片|形象片|专题片|短片|影片|视频|纪录片|动画|短剧)(?:原创|制作|拍摄|策划|创作|创意|叙事)|"
+    r"(?<!交互)(?<!界面)(?<!按钮)(?<!页面)动效|样片|视频小样|试拍片|动画片|主题动画|片[头尾]动画|片头片尾创意"
+)
+
+
+def _director(task, text, work):
+    """仅派导演稿。制作许可和样片范围仍由本包原文与实际决定控制。"""
+    from visuals import OFF
+    # 交付类型为 film 或派过编导岗，不能证明每一节都要导演稿。
+    phrases = re.split(r"[；;，,。]", re.sub(r"\s+", "", text))
+    requested = []
+    for part in phrases:
+        if re.search(r"(?:甲方|采购人)(?:已|负责)?提供(?:原|既有|已有)?(?:脚本|拍摄脚本|样片|宣传片|分镜)", part):
+            continue
+        if re.search(r"(?:" + OFF + r"|不制作|不交|不拍)(?:拍摄|编写|撰写)?(?:" + _DIRECTING.pattern + r")", part):
+            continue
+        if _DIRECTING.search(part) or task.get("delivery") == "film" and re.search(r"九宫格(?:总览|概览)?$", part):
+            requested.append(part)
+    if not requested and not work & {"board", "shots", "script", "grid", "clip"}:
+        return OMIT
+    return ASK if any(_UNCLEAR.search(part) for part in requested) else MUST
+
+
 def profile(plan):
     """每个已知能力恰有一项。缺授权不判为已完成，局部计划不扩大至整包。"""
-    from visuals import FORBID_CREATION, PLACEMENT_ONLY, REVIEW_ONLY
+    from visuals import FORBID_CREATION, PLACEMENT_ONLY, REVIEW_ONLY, film_boundary
 
     tasks = plan["tasks"]
     if not tasks:
@@ -148,8 +177,18 @@ def profile(plan):
                     mark("gantt", pos, "多工序有依赖，宜用同一份排期底表展现前后关系。", SHOULD)
         fixed = (placement or t.get("mode") == "execute" or t.get("footage_scope")
                  or REVIEW_ONLY.search(context) or FORBID_CREATION.search(context))
+        work = outputs | visuals
+        inherited = [requirements.get(r, "") for r in t.get("req", []) if counts[r] > 1]
+        boundary = film_boundary(text) or film_boundary("；".join([limits, *inherited]), shared=True)
+        if boundary and not work & {"art", "demo", "model", "prototype", "idea"}:
+            fixed = True
         if not fixed:
-            work = outputs | visuals
+            if not boundary:
+                directing = _director(t, text, work)
+                if directing != OMIT:
+                    reason = ("先确认本节的导演创作范围及交付形式。" if directing == ASK else
+                              "按本节影视任务核导演稿和时间线，制作前另核版本及授权范围。")
+                    mark("director", pos, reason, directing)
             # “谁拍摄、谁剪辑”可以只要求排岗。专业名词本身不授予额外创作权限。
             production_only = bool(work) and work <= {"staff", "schedule", "data", "flow", "architecture", "map", "original"}
             concept = bool(work & {"art", "idea", "model", "board", "grid", "demo", "script", "shots", "prototype"}

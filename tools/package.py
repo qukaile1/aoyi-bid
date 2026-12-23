@@ -70,6 +70,8 @@ def main():
         if b"\r" in buf or b"/Users/" in buf or b"file://" in buf:
             raise SystemExit("Line endings or local paths in "+key)
         content[key]=buf
+    if number >= (6, 1, 0) and not {"scripts/director.py", "scripts/film_check.py", "references/director.md"}.issubset(content):
+        raise SystemExit("Missing film direction, approval or video verification files")
     if number >= (6, 0, 0) and not {"scripts/capabilities.py", "scripts/registry.py", "references/capabilities.md"}.issubset(content):
         raise SystemExit("Missing capability registry, guidance or acceptance checks")
     if number >= (5, 2, 2) and not {"scripts/deliverables.py", "references/deliverables.md"}.issubset(content):

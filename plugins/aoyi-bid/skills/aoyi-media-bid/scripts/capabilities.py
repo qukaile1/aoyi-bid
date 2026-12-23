@@ -10,7 +10,7 @@ from decisions import Log, STEPS, read
 from registry import CATALOG, profile
 from pages import compact
 
-VERSION = "6.0.0"
+VERSION = "6.1.0"
 SCOPE, LOCK, ANSWERS = "capabilities.json", "capabilities.lock.json", "answers.json"
 PLAN = "signal.json"
 STAGES = tuple(STEPS)
@@ -192,14 +192,33 @@ def proof(root, plan, key, files, note):
     require(key in CATALOG and active(scope["capabilities"][key]), "本包未启用此项")
     require(meaningful(note,6), "说明实际成果和验收位置")
     require(files and len(files) == len(set(files)), "须登记本版成果")
+    if key=="director":
+        from director import proof_files
+        require(files==["director.json"],"用 director.json 登记，自动关联本版审阅稿")
+        files=proof_files(root,plan)
     contents = {}
     for name in files:
         p = artifact(root,name,scope)
         contents[name] = digest(p)
     types(key,[root/name for name in contents])
+    reports={}
+    if key in ("board","grid") and active(scope["capabilities"]["director"]):
+        from director import films, approved_files
+        items=films(root,plan,planning=True)
+        approved_files(root,plan,items)
+        require(any(f["level"]!="文稿" for f in items), "文稿未获出图许可")
+    if key=="clip" and active(scope["capabilities"]["director"]):
+        from director import verify_clips
+        reports=verify_clips(root,plan,contents)
+        require(all(digest(inside(root,n))==contents[n] for n in reports),"核片期间文件变化，须重核")
+    reports={}
+    if key=="clip" and active(scope["capabilities"]["director"]):
+        from director import verify_clips
+        reports=verify_clips(root,plan,contents)
+        require(all(digest(inside(root,n))==contents[n] for n in reports),"核片期间文件变化，须重核")
     dest = inside(root, proof_path(key), False)
     dest.parent.mkdir(exist_ok=True)
-    write(dest, dict(**identity(plan), key=key, lock=digest(root/LOCK), files=contents, note=note))
+    write(dest, dict(**identity(plan), key=key, lock=digest(root/LOCK), files=contents, note=note, film_checks=reports))
     print("已记录", CATALOG[key]["label"], "。仍须核实际质量和采购原件。")
 
 
@@ -222,6 +241,16 @@ def evidence(root, plan, scope, stage, cache=None):
                     cache[file] = digest(artifact(root,file,scope))
                 require(cache[file] == h, "成果已改变 "+file)
             types(key,[root/n for n in rec["files"]])
+            if key=="director":
+                from director import proof_files
+                require(set(proof_files(root,plan))==set(rec["files"]), "须核对本版导演稿和批准范围")
+            if key=="clip" and active(scope["capabilities"]["director"]):
+                from director import films, MOVIES
+                for f in films(root,plan):
+                    if f["level"] in MOVIES:
+                        output=f["output"]
+                        require(output in rec["files"] and rec.get("film_checks",{}).get(output,{}).get("decoded"),
+                                "缺对应的影片技术检查 "+output)
             found[name] = digest(root/name)
         except ERROR as e:
             issues.append(spec["label"]+" 缺成果或成果已换版 "+str(e))
@@ -312,6 +341,32 @@ def handover(root, plan, target):
                 decisions[ident] = card["options"][card["answer"]["choice"]]["label"]
             elif card["state"] not in ("reopen", "revise"):
                 decisions[ident] = "尚未放行，不执行依赖内容"
+    if "director" in selected and selected["director"]["execute"]:
+        from director import FILE, films
+        if (root/FILE).exists():
+            try:
+                items=films(root,plan,planning=True)
+                selected["director"]["versions"]=[
+                    dict(id=f["id"],version=f["version"],level=f["level"],mode=f["mode"])
+                    for f in items if positions.intersection(f["sections"])]
+                selected["director"]["next"]="按本版运行 director.py permit 核准范围再制作"
+            except ERROR as exc:
+                selected["director"]["next"]="暂停制作，核导演稿 "+str(exc)
+        else:
+            selected["director"]["next"]="先按导演指南写稿，未经确认不启动制作"
+    if "director" in selected and selected["director"]["execute"]:
+        from director import FILE, films
+        if (root/FILE).exists():
+            try:
+                items=films(root,plan)
+                selected["director"]["versions"]=[
+                    dict(id=f["id"],version=f["version"],level=f["level"],mode=f["mode"])
+                    for f in items if positions.intersection(f["sections"])]
+                selected["director"]["next"]="按本版运行 director.py permit 核准范围再制作"
+            except ERROR as exc:
+                selected["director"]["next"]="暂停制作，核导演稿 "+str(exc)
+        else:
+            selected["director"]["next"]="先按导演指南写稿，未经确认不启动制作"
     return dict(internal_only=True, locked_scope=selected, facts=scope["facts"],
                 visual_rules=scope["visual_rules"], decisions=decisions,
                 primary={k:v for k,v in scope["originals"].items() if v["section"] in positions})
